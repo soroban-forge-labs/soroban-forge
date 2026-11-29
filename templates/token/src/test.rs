@@ -1,8 +1,17 @@
 use super::*;
 use soroban_sdk::testutils::Address as _; // minor: keep import explicit
 use soroban_sdk::testutils::storage::Instance as _;
-use soroban_sdk::testutils::Ledger;
-use soroban_sdk::{Address, Env, String};
+use soroban_sdk::testutils::{Events as _, Ledger};
+use soroban_sdk::{symbol_short, vec, Address, Env, IntoVal, String, Val, Vec};
+
+/// Assert that the last invocation published exactly one event from the token,
+/// with these topics and data.
+fn assert_event(env: &Env, token: &TokenContractClient<'_>, topics: Vec<Val>, data: Val) {
+    assert_eq!(
+        env.events().all(),
+        vec![env, (token.address.clone(), topics, data)]
+    );
+}
 
 fn setup(env: &Env) -> (TokenContractClient<'_>, Address) {
     env.mock_all_auths();
@@ -167,4 +176,92 @@ fn instance_storage_outlives_the_default_ttl() {
 
     let ttl = env.as_contract(&token.address, || env.storage().instance().get_ttl());
     assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+}
+
+#[test]
+fn token_operations_publish_events() {
+    let env = Env::default();
+    let (token, admin) = setup(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+
+    token.mint(&alice, &1_000);
+    assert_event(
+        &env,
+        &token,
+        (symbol_short!("mint"), admin, alice.clone()).into_val(&env),
+        1_000i128.into_val(&env),
+    );
+
+    token.approve(&alice, &bob, &500, &200);
+    assert_event(
+        &env,
+        &token,
+        (symbol_short!("approve"), alice.clone(), bob.clone()).into_val(&env),
+        (500i128, 200u32).into_val(&env),
+    );
+
+    token.transfer(&alice, &bob, &100);
+    assert_event(
+        &env,
+        &token,
+        (symbol_short!("transfer"), alice.clone(), bob.clone()).into_val(&env),
+        100i128.into_val(&env),
+    );
+
+    token.transfer_from(&bob, &alice, &bob, &50);
+    assert_event(
+        &env,
+        &token,
+        (symbol_short!("transfer"), alice.clone(), bob.clone()).into_val(&env),
+        50i128.into_val(&env),
+    );
+
+    token.burn(&alice, &10);
+    assert_event(
+        &env,
+        &token,
+        (symbol_short!("burn"), alice.clone()).into_val(&env),
+        10i128.into_val(&env),
+    );
+
+    token.burn_from(&bob, &alice, &20);
+    assert_event(
+        &env,
+        &token,
+        (symbol_short!("burn"), alice).into_val(&env),
+        20i128.into_val(&env),
+    );
+}
+
+#[test]
+fn admin_handover_publishes_events() {
+    let env = Env::default();
+    let (token, admin) = setup(&env);
+    let new_admin = Address::generate(&env);
+
+    token.propose_admin(&new_admin);
+    assert_event(
+        &env,
+        &token,
+        (symbol_short!("propose"), admin.clone()).into_val(&env),
+        new_admin.clone().into_val(&env),
+    );
+
+    token.cancel_admin_proposal();
+    assert_event(
+        &env,
+        &token,
+        (symbol_short!("cancel"), admin.clone()).into_val(&env),
+        ().into_val(&env),
+    );
+
+    token.propose_admin(&new_admin);
+    token.accept_admin();
+    assert_event(
+        &env,
+        &token,
+        (symbol_short!("accept"), admin).into_val(&env),
+        new_admin.into_val(&env),
+    );
 }

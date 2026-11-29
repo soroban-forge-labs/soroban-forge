@@ -12,6 +12,21 @@ from the `token` template.
 - Admin-only `mint`, set at deploy time via the constructor
 - Storage TTL management following the official token example
 
+## Events
+
+Each event is a `#[contractevent]` struct, so its schema is part of the contract
+spec that bindings and indexers read.
+
+| event | topics | data |
+|-------|--------|------|
+| `Mint` | `"mint"`, `admin`, `to` | `amount: i128` |
+| `Approve` | `"approve"`, `from`, `spender` | `(amount: i128, expiration_ledger: u32)` |
+| `Transfer` | `"transfer"`, `from`, `to` | `amount: i128` |
+| `Burn` | `"burn"`, `from` | `amount: i128` |
+| `AdminProposed` | `"propose"`, `admin` | `new_admin: Address` |
+| `AdminAccepted` | `"accept"`, `old_admin` | `new_admin: Address` |
+| `AdminProposalCancelled` | `"cancel"`, `admin` | none (void) |
+
 ## Develop
 
 ```sh
@@ -30,3 +45,7 @@ stellar contract deploy \
   --network testnet \
   -- --admin <ADMIN_ADDRESS> --decimals 7 --name "My Token" --symbol MYT
 ```
+
+## Security
+
+This template is a starting point, not audited code. See [security-considerations.md](https://github.com/soroban-forge-labs/soroban-forge/blob/main/docs/security-considerations.md) for what it does and does not protect against.
