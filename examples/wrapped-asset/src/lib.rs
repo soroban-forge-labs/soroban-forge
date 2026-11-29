@@ -12,7 +12,10 @@
 
 #![no_std]
 
-use soroban_sdk::{contracterror, contract, contractimpl, contracttype, symbol_short, token, token::TokenInterface, Address, Env, MuxedAddress, String, panic_with_error};
+use soroban_sdk::{
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
+    token::TokenInterface, Address, Env, MuxedAddress, String,
+};
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -40,6 +43,38 @@ fn extend_instance(env: &Env) {
     env.storage()
         .instance()
         .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL);
+}
+
+/// Emitted when an allowance is set.
+#[contractevent(topics = ["approve"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Approve {
+    #[topic]
+    pub from: Address,
+    #[topic]
+    pub spender: Address,
+    pub amount: i128,
+    pub expiration_ledger: u32,
+}
+
+/// Emitted when wrapper balance moves between two addresses.
+#[contractevent(topics = ["transfer"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Transfer {
+    #[topic]
+    pub from: Address,
+    #[topic]
+    pub to: Address,
+    pub amount: i128,
+}
+
+/// Emitted when wrapper balance is burned through the SEP-41 interface.
+#[contractevent(topics = ["burn"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Burn {
+    #[topic]
+    pub from: Address,
+    pub amount: i128,
 }
 
 #[contracttype]
@@ -251,10 +286,13 @@ impl TokenInterface for WrappedAssetContract {
         from.require_auth();
         extend_instance(&env);
         write_allowance(&env, &from, &spender, amount, expiration_ledger);
-        env.events().publish(
-            (symbol_short!("approve"), from, spender),
-            (amount, expiration_ledger),
-        );
+        Approve {
+            from,
+            spender,
+            amount,
+            expiration_ledger,
+        }
+        .publish(&env);
     }
 
     fn balance(env: Env, id: Address) -> i128 {
@@ -275,8 +313,7 @@ impl TokenInterface for WrappedAssetContract {
         write_balance(&env, &from, from_bal - amount);
         let to_bal = read_balance(&env, &to);
         write_balance(&env, &to, to_bal + amount);
-        env.events()
-            .publish((symbol_short!("transfer"), from, to), amount);
+        Transfer { from, to, amount }.publish(&env);
     }
 
     fn transfer_from(env: Env, spender: Address, from: Address, to: Address, amount: i128) {
@@ -293,8 +330,7 @@ impl TokenInterface for WrappedAssetContract {
         write_balance(&env, &from, from_bal - amount);
         let to_bal = read_balance(&env, &to);
         write_balance(&env, &to, to_bal + amount);
-        env.events()
-            .publish((symbol_short!("transfer"), from, to), amount);
+        Transfer { from, to, amount }.publish(&env);
     }
 
     fn burn(env: Env, from: Address, amount: i128) {
@@ -312,7 +348,7 @@ impl TokenInterface for WrappedAssetContract {
         env.storage()
             .instance()
             .set(&DataKey::TotalSupply, &(total_supply - amount));
-        env.events().publish((symbol_short!("burn"), from), amount);
+        Burn { from, amount }.publish(&env);
     }
 
     fn burn_from(env: Env, spender: Address, from: Address, amount: i128) {
@@ -331,7 +367,7 @@ impl TokenInterface for WrappedAssetContract {
         env.storage()
             .instance()
             .set(&DataKey::TotalSupply, &(total_supply - amount));
-        env.events().publish((symbol_short!("burn"), from), amount);
+        Burn { from, amount }.publish(&env);
     }
 
     fn decimals(env: Env) -> u32 {
