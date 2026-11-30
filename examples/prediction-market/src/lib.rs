@@ -31,7 +31,7 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, token,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
     Address, Env,
 };
 
@@ -64,6 +64,44 @@ pub enum Error {
     DeadlinePassed = 11,
     /// The resolution deadline has not been reached yet: refunds are not open.
     DeadlineNotReached = 12,
+}
+
+/// Emitted when a stake is escrowed.
+#[contractevent(topics = ["stake"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Staked {
+    #[topic]
+    pub from: Address,
+    #[topic]
+    pub outcome: bool,
+    pub amount: i128,
+}
+
+/// Emitted when the oracle reports the winning outcome.
+#[contractevent(topics = ["resolve"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Resolved {
+    #[topic]
+    pub oracle: Address,
+    pub outcome: bool,
+}
+
+/// Emitted when a payout is claimed from a resolved market.
+#[contractevent(topics = ["claim"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Claimed {
+    #[topic]
+    pub to: Address,
+    pub payout: i128,
+}
+
+/// Emitted when stakes are returned from an expired, unresolved market.
+#[contractevent(topics = ["refund"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Refunded {
+    #[topic]
+    pub to: Address,
+    pub amount: i128,
 }
 
 #[contracttype]
@@ -213,8 +251,12 @@ impl PredictionMarketContract {
             .instance()
             .set(&DataKey::Pool(outcome), &(pool(&env, outcome) + amount));
 
-        env.events()
-            .publish((symbol_short!("stake"), from, outcome), amount);
+        Staked {
+            from,
+            outcome,
+            amount,
+        }
+        .publish(&env);
     }
 
     /// Report the winning outcome. Only the oracle may call this, only once,
@@ -241,8 +283,11 @@ impl PredictionMarketContract {
         }
         env.storage().instance().set(&DataKey::Outcome, &outcome);
 
-        env.events()
-            .publish((symbol_short!("resolve"), caller), outcome);
+        Resolved {
+            oracle: caller,
+            outcome,
+        }
+        .publish(&env);
     }
 
     /// Pay out `to`'s share of the pool and return the amount transferred.
@@ -289,7 +334,7 @@ impl PredictionMarketContract {
             &payout,
         );
 
-        env.events().publish((symbol_short!("claim"), to), payout);
+        Claimed { to, payout }.publish(&env);
         payout
     }
 
@@ -323,7 +368,7 @@ impl PredictionMarketContract {
             &amount,
         );
 
-        env.events().publish((symbol_short!("refund"), to), amount);
+        Refunded { to, amount }.publish(&env);
         amount
     }
 

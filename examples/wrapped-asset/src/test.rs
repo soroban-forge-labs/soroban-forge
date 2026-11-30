@@ -188,3 +188,58 @@ fn instance_ttl_is_extended_by_state_changing_calls() {
     assert_eq!(contract.total_supply(), 300);
     assert_eq!(contract.balance_of(&user), 300);
 }
+
+#[test]
+fn token_ops_publish_contractevents() {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{symbol_short, vec, IntoVal};
+    let env = Env::default();
+    let (contract, token) = setup(&env);
+    let id = contract.address.clone();
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let spender = Address::generate(&env);
+    token.admin.mint(&alice, &1_000);
+    contract.wrap(&alice, &500);
+    let wrapper = TokenClient::new(&env, &id);
+
+    wrapper.approve(&alice, &spender, &150, &1_000);
+    let expected = (
+        id.clone(),
+        (symbol_short!("approve"), alice.clone(), spender.clone()).into_val(&env),
+        (150_i128, 1_000_u32).into_val(&env),
+    );
+    assert_eq!(env.events().all(), vec![&env, expected]);
+
+    wrapper.transfer(&alice, &bob, &100);
+    let expected = (
+        id.clone(),
+        (symbol_short!("transfer"), alice.clone(), bob.clone()).into_val(&env),
+        100_i128.into_val(&env),
+    );
+    assert_eq!(env.events().all(), vec![&env, expected]);
+
+    wrapper.transfer_from(&spender, &alice, &bob, &50);
+    let expected = (
+        id.clone(),
+        (symbol_short!("transfer"), alice.clone(), bob.clone()).into_val(&env),
+        50_i128.into_val(&env),
+    );
+    assert_eq!(env.events().all(), vec![&env, expected]);
+
+    wrapper.burn(&alice, &20);
+    let expected = (
+        id.clone(),
+        (symbol_short!("burn"), alice.clone()).into_val(&env),
+        20_i128.into_val(&env),
+    );
+    assert_eq!(env.events().all(), vec![&env, expected]);
+
+    wrapper.burn_from(&spender, &alice, &30);
+    let expected = (
+        id.clone(),
+        (symbol_short!("burn"), alice.clone()).into_val(&env),
+        30_i128.into_val(&env),
+    );
+    assert_eq!(env.events().all(), vec![&env, expected]);
+}

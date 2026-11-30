@@ -1,7 +1,7 @@
 use super::*;
-use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
-use soroban_sdk::{Address, Env};
+use soroban_sdk::{symbol_short, vec, Address, Env, IntoVal, Val, Vec};
 
 const YES: bool = true;
 const NO: bool = false;
@@ -637,4 +637,64 @@ fn winners_can_still_claim_after_the_deadline() {
 
     set_time(&env, DEADLINE + 10_000);
     assert_eq!(s.market.claim(&alice), 1_000);
+}
+
+// --- events ---
+
+/// Assert that the market's only event from the last call has these topics
+/// and data.
+fn assert_market_event(env: &Env, s: &Setup, topics: impl IntoVal<Env, Vec<Val>>, data: Val) {
+    let id = s.market.address.clone();
+    let expected = (id.clone(), topics.into_val(env), data);
+    assert_eq!(
+        env.events().all().filter_by_contract(&id),
+        vec![env, expected]
+    );
+}
+
+#[test]
+fn stake_resolve_and_claim_publish_contractevents() {
+    let env = Env::default();
+    let s = setup(&env);
+
+    let alice = staker(&env, &s, YES, 600);
+    assert_market_event(
+        &env,
+        &s,
+        (symbol_short!("stake"), alice.clone(), YES),
+        600_i128.into_val(&env),
+    );
+
+    close_betting(&env);
+    s.market.resolve(&s.oracle, &YES);
+    assert_market_event(
+        &env,
+        &s,
+        (symbol_short!("resolve"), s.oracle.clone()),
+        YES.into_val(&env),
+    );
+
+    s.market.claim(&alice);
+    assert_market_event(
+        &env,
+        &s,
+        (symbol_short!("claim"), alice.clone()),
+        600_i128.into_val(&env),
+    );
+}
+
+#[test]
+fn refund_publishes_contractevent() {
+    let env = Env::default();
+    let s = setup(&env);
+    let alice = staker(&env, &s, NO, 400);
+
+    set_time(&env, DEADLINE);
+    s.market.refund(&alice);
+    assert_market_event(
+        &env,
+        &s,
+        (symbol_short!("refund"), alice.clone()),
+        400_i128.into_val(&env),
+    );
 }
