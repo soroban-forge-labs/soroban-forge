@@ -8,7 +8,16 @@
 
 #![no_std]
 
-use soroban_sdk::{contract, contractimpl, Address, Env, Symbol};
+use soroban_sdk::{contract, contractevent, contractimpl, Address, Env, Symbol};
+
+/// Emitted when an authorized action succeeds.
+/// Topics: ("receiver", "action").
+#[contractevent(topics = ["receiver", "action"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActionPerformed {
+    pub caller: Address,
+    pub message: Symbol,
+}
 
 #[contract]
 pub struct Receiver;
@@ -28,7 +37,11 @@ impl Receiver {
         caller.require_auth();
 
         // Log the event (can be viewed in transaction details)
-        env.events().publish(("receiver", "action"), (&caller, &message));
+        ActionPerformed {
+            caller,
+            message: message.clone(),
+        }
+        .publish(&env);
 
         message
     }

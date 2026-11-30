@@ -6,7 +6,7 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
     token::TokenInterface, Address, Env, MuxedAddress, String,
 };
 
@@ -30,6 +30,75 @@ pub enum Error {
     InsufficientAllowance = 3,
     InvalidExpiration = 4,
     NoPendingAdmin = 5,
+}
+
+/// Emitted by `mint`. Topics: ("mint", admin, to).
+#[contractevent(topics = ["mint"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Mint {
+    #[topic]
+    pub admin: Address,
+    #[topic]
+    pub to: Address,
+    pub amount: i128,
+}
+
+/// Emitted by `approve`. Topics: ("approve", from, spender).
+#[contractevent(topics = ["approve"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Approve {
+    #[topic]
+    pub from: Address,
+    #[topic]
+    pub spender: Address,
+    pub amount: i128,
+    pub expiration_ledger: u32,
+}
+
+/// Emitted by `transfer` and `transfer_from`. Topics: ("transfer", from, to).
+#[contractevent(topics = ["transfer"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Transfer {
+    #[topic]
+    pub from: Address,
+    #[topic]
+    pub to: Address,
+    pub amount: i128,
+}
+
+/// Emitted by `burn` and `burn_from`. Topics: ("burn", from).
+#[contractevent(topics = ["burn"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Burn {
+    #[topic]
+    pub from: Address,
+    pub amount: i128,
+}
+
+/// Emitted by `propose_admin`. Topics: ("propose", admin).
+#[contractevent(topics = ["propose"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminProposed {
+    #[topic]
+    pub admin: Address,
+    pub new_admin: Address,
+}
+
+/// Emitted by `accept_admin`. Topics: ("accept", old_admin).
+#[contractevent(topics = ["accept"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminAccepted {
+    #[topic]
+    pub old_admin: Address,
+    pub new_admin: Address,
+}
+
+/// Emitted by `cancel_admin_proposal`. Topics: ("cancel", admin). No data.
+#[contractevent(topics = ["cancel"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminProposalCancelled {
+    #[topic]
+    pub admin: Address,
 }
 
 #[contracttype]
@@ -182,8 +251,7 @@ impl TokenContract {
         admin.require_auth();
         extend_instance_ttl(&env);
         receive_balance(&env, &to, amount);
-        env.events()
-            .publish((symbol_short!("mint"), admin, to), amount);
+        Mint { admin, to, amount }.publish(&env);
     }
 
     /// The current admin address.
@@ -199,8 +267,7 @@ impl TokenContract {
         env.storage()
             .instance()
             .set(&DataKey::PendingAdmin, &new_admin);
-        env.events()
-            .publish((symbol_short!("propose"), admin), new_admin);
+        AdminProposed { admin, new_admin }.publish(&env);
     }
 
     /// Step two: the pending admin accepts and becomes the admin.
@@ -213,7 +280,11 @@ impl TokenContract {
         let old: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
         env.storage().instance().set(&DataKey::Admin, &pending);
         env.storage().instance().remove(&DataKey::PendingAdmin);
-        env.events().publish((symbol_short!("accept"), old), pending);
+        AdminAccepted {
+            old_admin: old,
+            new_admin: pending,
+        }
+        .publish(&env);
     }
 
     /// The current admin withdraws an outstanding proposal.
@@ -224,7 +295,7 @@ impl TokenContract {
             panic_with_error!(&env, Error::NoPendingAdmin);
         }
         env.storage().instance().remove(&DataKey::PendingAdmin);
-        env.events().publish((symbol_short!("cancel"), admin), ());
+        AdminProposalCancelled { admin }.publish(&env);
     }
 }
 
@@ -239,10 +310,13 @@ impl TokenInterface for TokenContract {
         extend_instance_ttl(&env);
         check_nonnegative(&env, amount);
         write_allowance(&env, &from, &spender, amount, expiration_ledger);
-        env.events().publish(
-            (symbol_short!("approve"), from, spender),
-            (amount, expiration_ledger),
-        );
+        Approve {
+            from,
+            spender,
+            amount,
+            expiration_ledger,
+        }
+        .publish(&env);
     }
 
     fn balance(env: Env, id: Address) -> i128 {
@@ -258,8 +332,7 @@ impl TokenInterface for TokenContract {
         let to = to.address();
         spend_balance(&env, &from, amount);
         receive_balance(&env, &to, amount);
-        env.events()
-            .publish((symbol_short!("transfer"), from, to), amount);
+        Transfer { from, to, amount }.publish(&env);
     }
 
     fn transfer_from(env: Env, spender: Address, from: Address, to: Address, amount: i128) {
@@ -269,8 +342,7 @@ impl TokenInterface for TokenContract {
         spend_allowance(&env, &from, &spender, amount);
         spend_balance(&env, &from, amount);
         receive_balance(&env, &to, amount);
-        env.events()
-            .publish((symbol_short!("transfer"), from, to), amount);
+        Transfer { from, to, amount }.publish(&env);
     }
 
     fn burn(env: Env, from: Address, amount: i128) {
@@ -278,7 +350,7 @@ impl TokenInterface for TokenContract {
         extend_instance_ttl(&env);
         check_nonnegative(&env, amount);
         spend_balance(&env, &from, amount);
-        env.events().publish((symbol_short!("burn"), from), amount);
+        Burn { from, amount }.publish(&env);
     }
 
     fn burn_from(env: Env, spender: Address, from: Address, amount: i128) {
@@ -287,7 +359,7 @@ impl TokenInterface for TokenContract {
         check_nonnegative(&env, amount);
         spend_allowance(&env, &from, &spender, amount);
         spend_balance(&env, &from, amount);
-        env.events().publish((symbol_short!("burn"), from), amount);
+        Burn { from, amount }.publish(&env);
     }
 
     fn decimals(env: Env) -> u32 {

@@ -61,8 +61,8 @@ cargo test -p caller
 pub fn authorized_action(env: Env, caller: Address, message: Symbol) -> Symbol {
     // Verify that caller has authorized this action
     caller.require_auth();
-    
-    env.events().publish(("receiver", "action"), (&caller, &message));
+
+    ActionPerformed { caller, message: message.clone() }.publish(&env);
     message
 }
 ```
@@ -83,12 +83,21 @@ pub fn invoke_receiver(
     // target_user's authorization requirement propagates to this transaction
     let result = receiver.authorized_action(&target_user, &message);
 
-    env.events()
-        .publish(("caller", "invoked_receiver"), (&target_user, &message));
+    InvokedReceiver { target_user, message }.publish(&env);
 
     result
 }
 ```
+
+### Events
+
+Both contracts publish `#[contractevent]` structs, so their schemas are part of
+each contract's spec.
+
+| contract | event | topics | data |
+|----------|-------|--------|------|
+| receiver | `ActionPerformed` | `"receiver"`, `"action"` | `(caller: Address, message: Symbol)` |
+| caller | `InvokedReceiver` | `"caller"`, `"invoked_receiver"` | `(target_user: Address, message: Symbol)` |
 
 ### Testing Cross-Contract Calls
 
@@ -96,7 +105,7 @@ pub fn invoke_receiver(
 #[test]
 fn test_cross_contract_call_with_auth() {
     let env = Env::default();
-    env.mock_all_auths();  // Enable authorization in tests
+    env.mock_all_auths_allowing_non_root_auth();  // the receiver's auth is non-root
 
     let receiver_contract = env.register(Receiver, ());
     let caller_contract = env.register(Caller, ());
@@ -105,7 +114,7 @@ fn test_cross_contract_call_with_auth() {
     let authorized_user = Address::generate(&env);
     let message = symbol_short!("hello");
 
-    // The test environment's mock_all_auths() automatically satisfies
+    // The test environment's auth mock automatically satisfies
     // the require_auth() call in the receiver contract
     let result = caller.invoke_receiver(&receiver_contract, &authorized_user, &message);
     assert_eq!(result, message);

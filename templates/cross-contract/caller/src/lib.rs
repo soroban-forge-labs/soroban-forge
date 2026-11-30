@@ -11,7 +11,16 @@
 #![no_std]
 
 use receiver::ReceiverClient;
-use soroban_sdk::{contract, contractimpl, Address, Env, Symbol};
+use soroban_sdk::{contract, contractevent, contractimpl, Address, Env, Symbol};
+
+/// Emitted after the receiver call returns.
+/// Topics: ("caller", "invoked_receiver").
+#[contractevent(topics = ["caller", "invoked_receiver"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InvokedReceiver {
+    pub target_user: Address,
+    pub message: Symbol,
+}
 
 #[contract]
 pub struct Caller;
@@ -45,8 +54,11 @@ impl Caller {
         let result = receiver.authorized_action(&target_user, &message);
 
         // Emit an event to log the cross-contract call
-        env.events()
-            .publish(("caller", "invoked_receiver"), (&target_user, &message));
+        InvokedReceiver {
+            target_user,
+            message,
+        }
+        .publish(&env);
 
         result
     }
