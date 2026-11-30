@@ -32,7 +32,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, symbol_short, Address, Bytes, BytesN, Env, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
+    symbol_short, xdr::ToXdr, Address, Bytes, BytesN, Env, Vec,
 };
 
 pub const DAY_IN_LEDGERS: u32 = 17_280;
@@ -291,7 +292,7 @@ impl LotteryContract {
         }
 
         let mut buf = Bytes::new(&env);
-        buf.append(&entrant.to_xdr(&env));
+        buf.append(&entrant.clone().to_xdr(&env));
         let nonce_bytes: Bytes = nonce.clone().into();
         buf.append(&nonce_bytes);
         let computed: BytesN<32> = env.crypto().sha256(&buf).into();
