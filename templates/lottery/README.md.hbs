@@ -47,6 +47,9 @@ stellar contract invoke \
   --network testnet \
   -- initialize \
   --admin <ADMIN_ADDRESS> \
+  --token <TOKEN_CONTRACT_ID> \
+  --ticket_price 10000000 \
+  --fee_bps 500 \
   --commit_deadline 1735689600 \
   --reveal_deadline 1735693200
 
