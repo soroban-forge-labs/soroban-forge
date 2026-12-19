@@ -167,7 +167,8 @@ impl StorageMigration {
     /// v2 layout: { counter: u32, name: String }
     ///
     /// This reads the v1 counter and preserves it in v2, while adding
-    /// a default name field.
+    /// a default name field. The v1 key is removed once v2 is written so
+    /// it stops costing rent and cannot confuse later migrations.
     fn migrate_v1_to_v2(env: &Env) {
         // Read v1 counter
         let v1_counter: u32 = env
@@ -181,9 +182,10 @@ impl StorageMigration {
         put_counter(env, v1_counter);
         put_name(env, &String::from_str(env, "migrated"));
 
-        // Optionally: remove v1 keys to clean up
-        // env.storage().persistent().remove(&DataKey::CounterV1);
-        // env.storage().instance().remove(&DataKey::CounterV1);
+        // Remove the v1 key from whichever storage type held it.
+        // Removing an absent key is a no-op, so both calls are safe.
+        env.storage().persistent().remove(&DataKey::CounterV1);
+        env.storage().instance().remove(&DataKey::CounterV1);
     }
 
     /// Get the current counter value (v2 layout).
