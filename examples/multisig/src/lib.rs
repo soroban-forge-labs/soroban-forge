@@ -5,7 +5,9 @@
 //! `M`. Any `require_auth` for this contract's address passes when at least
 //! `M` valid, correctly ordered signatures over the signature payload are
 //! provided. Operations on the account contract itself (such as
-//! `set_threshold`) additionally require signatures from *every* signer.
+//! `set_threshold` or `rotate_signers`) require at least an admin threshold
+//! `A` of signatures, which defaults to *every* signer and can be lowered with
+//! `set_admin_threshold`.
 #![no_std]
 
 use soroban_sdk::{
@@ -39,6 +41,9 @@ enum DataKey {
     Signers,
     /// Required number of signatures (`M`).
     Threshold,
+    /// Explicit signatures required for operations on the account itself
+    /// (`A`). Absent means every signer is required.
+    AdminThreshold,
     /// Marker entry per signer public key.
     Signer(BytesN<32>),
 }
@@ -80,11 +85,24 @@ impl MultisigContract {
 
     /// Atomically replace the signer set and threshold.
     ///
-    /// Requires authorization from the contract itself (all current signers).
+    /// Requires authorization from the contract itself (the admin threshold
+    /// of current signers).
     pub fn rotate_signers(env: Env, new_signers: Vec<BytesN<32>>, new_threshold: u32) {
         env.current_contract_address().require_auth();
         if new_threshold == 0 || new_threshold > new_signers.len() {
             panic_with_error(&env, AccError::InvalidThreshold);
+        }
+
+        // An explicit admin threshold that no longer fits the new signer set
+        // is dropped, falling back to the default of every signer.
+        if let Some(admin_threshold) = env
+            .storage()
+            .instance()
+            .get::<_, u32>(&DataKey::AdminThreshold)
+        {
+            if admin_threshold > new_signers.len() {
+                env.storage().instance().remove(&DataKey::AdminThreshold);
+            }
         }
 
         if let Some(old_signers) = env
@@ -124,7 +142,7 @@ impl MultisigContract {
     /// Change the signature threshold.
     ///
     /// `require_auth` on the contract's own address routes back through
-    /// `__check_auth`, which demands signatures from every signer for
+    /// `__check_auth`, which demands the admin threshold of signatures for
     /// operations on the account itself — no duplicate auth logic needed.
     pub fn set_threshold(env: Env, threshold: u32) {
         env.current_contract_address().require_auth();
@@ -145,9 +163,40 @@ impl MultisigContract {
         );
     }
 
+    /// Change the admin threshold (`A`): how many signatures operations on the
+    /// account itself (`rotate_signers`, `set_threshold`, this function) need.
+    ///
+    /// Lowering it lets a smaller group change the account's keys, so a lost
+    /// key cannot block rotation, but any `A` signers can take over the account.
+    pub fn set_admin_threshold(env: Env, admin_threshold: u32) {
+        env.current_contract_address().require_auth();
+        let signer_cnt: u32 = env
+            .storage()
+            .instance()
+            .get(&DataKey::SignerCnt)
+            .unwrap();
+        if admin_threshold == 0 || admin_threshold > signer_cnt {
+            panic_with_error(&env, AccError::InvalidThreshold);
+        }
+        env.storage()
+            .instance()
+            .set(&DataKey::AdminThreshold, &admin_threshold);
+        extend_instance_ttl(&env);
+
+        env.events().publish(
+            (symbol_short!("admin"), env.current_contract_address()),
+            admin_threshold,
+        );
+    }
+
     /// Current threshold (`M`).
     pub fn threshold(env: Env) -> u32 {
         env.storage().instance().get(&DataKey::Threshold).unwrap()
+    }
+
+    /// Current admin threshold (`A`). Defaults to every signer.
+    pub fn admin_threshold(env: Env) -> u32 {
+        read_admin_threshold(&env)
     }
 }
 
@@ -179,19 +228,24 @@ impl CustomAccountInterface for MultisigContract {
 
         // 2. Authorization policy.
         let curr_contract = env.current_contract_address();
+        let mut required = threshold;
         for context in auth_contexts.iter() {
-            let needs_all = match &context {
-                // Operations on the account contract itself need every signer.
-                Context::Contract(c) => c.contract == curr_contract,
-                // So does deploying new contracts on the account's behalf.
+            match &context {
+                // Operations on the account contract itself need the admin threshold.
+                Context::Contract(c) if c.contract == curr_contract => {
+                    required = required.max(read_admin_threshold(&env));
+                }
+                Context::Contract(_) => {}
+                // Deploying new contracts on the account's behalf needs every signer.
                 Context::CreateContractHostFn(_)
-                | Context::CreateContractWithCtorHostFn(_) => true,
-            };
-            if needs_all && !all_signed {
-                return Err(AccError::NotEnoughSigners);
+                | Context::CreateContractWithCtorHostFn(_) => {
+                    if !all_signed {
+                        return Err(AccError::NotEnoughSigners);
+                    }
+                }
             }
         }
-        if signatures.len() < threshold {
+        if signatures.len() < required {
             return Err(AccError::NotEnoughSigners);
         }
         Ok(())
@@ -225,6 +279,13 @@ fn authenticate(
         );
     }
     Ok(())
+}
+
+fn read_admin_threshold(env: &Env) -> u32 {
+    match env.storage().instance().get(&DataKey::AdminThreshold) {
+        Some(admin_threshold) => admin_threshold,
+        None => env.storage().instance().get(&DataKey::SignerCnt).unwrap(),
+    }
 }
 
 fn extend_instance_ttl(env: &Env) {

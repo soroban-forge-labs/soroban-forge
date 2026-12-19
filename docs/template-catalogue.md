@@ -303,9 +303,11 @@ The contract stores a set of ed25519 signer public keys and a threshold
 `M`. Any `require_auth` for this contract's address passes when at least
 `M` valid, correctly ordered signatures over the signature payload are
 provided. Operations on the account contract itself (such as
-`set_threshold`) additionally require signatures from *every* signer.
+`set_threshold` or `rotate_signers`) require at least an admin threshold
+`A` of signatures, which defaults to *every* signer and can be lowered with
+`set_admin_threshold`.
 
-**Entrypoints:** `set_threshold`, `threshold`
+**Entrypoints:** `rotate_signers`, `set_threshold`, `set_admin_threshold`, `threshold`, `admin_threshold`
 
 **When to pick it:** an account that should require M-of-N co-signers for every outgoing action
 
