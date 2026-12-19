@@ -92,7 +92,7 @@ pub fn get_counter(env: Env) -> u32 {
 ### V2 Contract (after upgrade)
 
 ```rust
-pub fn init(env: Env, counter: u32, name: String) {
+pub fn init(env: Env, admin: Address, counter: u32, name: String) {
     migrate_if_needed(&env);  // <-- Automatic migration
     env.storage().persistent().set(&DataKey::CounterV2, &counter);
     env.storage().persistent().set(&DataKey::NameV2, &name);
@@ -219,12 +219,51 @@ fn migrate_if_needed(env: &Env) {
 }
 ```
 
+## Upgrading from V1 to V2
+
+The upgrade entrypoint is admin-gated. `upgrade` calls
+`update_current_contract_wasm`, which swaps the contract's code while keeping
+its address and storage. The migration itself runs lazily on the first call
+afterwards.
+
+**Prerequisite:** the running v1 code must already expose `upgrade` and store
+an `Admin` key. The upgrade is performed by the v1 code's `upgrade`, so a v1
+deployment without them cannot move to v2 through this path.
+
+The walkthrough below assumes a v1 contract deployed with an admin:
+
+1. **Build the v2 wasm**
+   ```sh
+   stellar contract build
+   ```
+2. **Compute its hash**
+   ```sh
+   stellar contract hash --wasm target/wasm32v1-none/release/storage_migration.wasm
+   ```
+3. **Have the admin invoke `upgrade`** with that hash
+   ```sh
+   stellar contract invoke \
+     --id <CONTRACT_ID> \
+     --source-account <ADMIN_IDENTITY> \
+     --network testnet \
+     -- \
+     upgrade \
+     --new_wasm_hash <HEX_HASH>
+   ```
+4. **Call any function**, e.g. `get_counter`. The first call migrates v1 data
+   into the v2 layout.
+5. **Verify** with `version` (should return `2`) and `get_counter` /
+   `get_name` against the values you expect from v1.
+
+Only the admin can upgrade. `upgrade` requires the admin's auth, so an
+unauthorized caller fails before any code is replaced.
+
 ## Deployment Strategy
 
-1. **Deploy v1 contract** to testnet
+1. **Deploy v1 contract** to testnet, with an admin set in `init`
 2. **Mint some data** in production
 3. **Build v2 wasm** with migration logic
-4. **Upgrade the contract** using the admin's upgrade authority
+4. **Upgrade the contract** using the steps in [Upgrading from V1 to V2](#upgrading-from-v1-to-v2)
 5. **Call any function** on the upgraded contract
    - Automatically triggers migration
    - Data is preserved in new layout
