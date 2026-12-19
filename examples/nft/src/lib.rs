@@ -83,6 +83,59 @@ pub struct AdminProposalCancelled {
     pub pending: Address,
 }
 
+/// Emitted when `token_id` is minted to `to`.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Mint {
+    #[topic]
+    pub admin: Address,
+    #[topic]
+    pub to: Address,
+    pub token_id: u32,
+}
+
+/// Emitted when `token_id` moves from `from` to `to`, including via `transfer_from`.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Transfer {
+    #[topic]
+    pub from: Address,
+    #[topic]
+    pub to: Address,
+    pub token_id: u32,
+}
+
+/// Emitted when `token_id` owned by `from` is burned.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Burn {
+    #[topic]
+    pub from: Address,
+    pub token_id: u32,
+}
+
+/// Emitted when `approved` is set as the single-token operator for `token_id`.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Approve {
+    #[topic]
+    pub owner: Address,
+    #[topic]
+    pub approved: Address,
+    pub token_id: u32,
+}
+
+/// Emitted when `owner` grants or revokes `operator` approval over all of its tokens.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ApprovalForAll {
+    #[topic]
+    pub owner: Address,
+    #[topic]
+    pub operator: Address,
+    pub approved: bool,
+}
+
 #[contract]
 pub struct NftContract;
 
@@ -218,11 +271,13 @@ impl NftContract {
         extend_persistent_ttl(&env, &uri_key);
 
         let balance_key = DataKey::Balance(to.clone());
-        let current_balance = Self::balance_of(env.clone(), to);
+        let current_balance = Self::balance_of(env.clone(), to.clone());
         env.storage()
             .persistent()
             .set(&balance_key, &(current_balance + 1));
         extend_persistent_ttl(&env, &balance_key);
+
+        Mint { admin, to, token_id }.publish(&env);
     }
 
     /// Transfer `token_id` from `from` to `to`.
@@ -241,7 +296,7 @@ impl NftContract {
         extend_persistent_ttl(&env, &owner_key);
 
         let from_balance_key = DataKey::Balance(from.clone());
-        let from_balance = Self::balance_of(env.clone(), from);
+        let from_balance = Self::balance_of(env.clone(), from.clone());
         if from_balance > 0 {
             env.storage()
                 .persistent()
@@ -255,6 +310,8 @@ impl NftContract {
             .persistent()
             .set(&to_balance_key, &(to_balance + 1));
         extend_persistent_ttl(&env, &to_balance_key);
+
+        Transfer { from, to, token_id }.publish(&env);
     }
 
     /// Burn `token_id` owned by `from`.
@@ -275,13 +332,15 @@ impl NftContract {
         env.storage().persistent().remove(&uri_key);
 
         let balance_key = DataKey::Balance(from.clone());
-        let balance = Self::balance_of(env.clone(), from);
+        let balance = Self::balance_of(env.clone(), from.clone());
         if balance > 0 {
             env.storage()
                 .persistent()
                 .set(&balance_key, &(balance - 1));
             extend_persistent_ttl(&env, &balance_key);
         }
+
+        Burn { from, token_id }.publish(&env);
     }
 
     /// Approve `operator` to transfer `token_id` on behalf of the owner.
@@ -294,6 +353,13 @@ impl NftContract {
         let key = DataKey::Approved(token_id);
         env.storage().persistent().set(&key, &to);
         extend_persistent_ttl(&env, &key);
+
+        Approve {
+            owner,
+            approved: to,
+            token_id,
+        }
+        .publish(&env);
     }
 
     /// Return the operator approved to transfer `token_id`, or none if no approval.
@@ -316,13 +382,20 @@ impl NftContract {
         caller.require_auth();
         extend_instance_ttl(&env);
 
-        let key = DataKey::ApprovedForAll(caller.clone(), operator);
+        let key = DataKey::ApprovedForAll(caller.clone(), operator.clone());
         if approved {
             env.storage().persistent().set(&key, &true);
         } else {
             env.storage().persistent().remove(&key);
         }
         extend_persistent_ttl(&env, &key);
+
+        ApprovalForAll {
+            owner: caller,
+            operator,
+            approved,
+        }
+        .publish(&env);
     }
 
     /// Return whether `operator` is approved to transfer all tokens owned by `owner`.
@@ -369,7 +442,7 @@ impl NftContract {
         extend_persistent_ttl(&env, &owner_key);
 
         let from_balance_key = DataKey::Balance(from.clone());
-        let from_balance = Self::balance_of(env.clone(), from);
+        let from_balance = Self::balance_of(env.clone(), from.clone());
         if from_balance > 0 {
             env.storage()
                 .persistent()
@@ -387,6 +460,8 @@ impl NftContract {
         // Clear single-token approval
         let approval_key = DataKey::Approved(token_id);
         env.storage().persistent().remove(&approval_key);
+
+        Transfer { from, to, token_id }.publish(&env);
     }
 }
 
