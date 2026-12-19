@@ -20,15 +20,16 @@ Smart contracts evolve. When you upgrade a contract, the persistent storage rema
 
 Use a storage version key to track which migration state the contract is in. On upgrade:
 
-1. **Check the version** when any function accesses storage
-2. **If an old version**, run the migration exactly once
+1. **Expose a `migrate()` entrypoint** that only the admin can call
+2. **If an old version**, the admin runs the migration exactly once
 3. **Update the version** marker to signal migration is done
-4. **All subsequent calls** see the updated version and skip migration
+4. **Getters stay read-only** and `version()` reports `1` while a migration is pending
 
 This ensures:
-- Migration runs automatically on first post-upgrade call
+- Getters never write storage, so they behave the same under RPC simulation
 - Migration is idempotent (safe to call multiple times)
-- No special deployment step needed—just call the contract normally
+- Migration is explicit: the admin calls `migrate()` after upgrading
+- State-changing calls still migrate lazily, so the contract stays usable before `migrate()`
 
 ## Architecture
 
@@ -73,7 +74,7 @@ fn migrate_if_needed(env: &Env) {
 }
 ```
 
-**Key insight**: Every function that accesses storage calls `migrate_if_needed()` first.
+**Key insight**: Getters are read-only and return the values the migration will produce. Only `migrate()` (admin-gated) and state-changing calls write the migration.
 
 ## Code Example
 
@@ -92,20 +93,32 @@ pub fn get_counter(env: Env) -> u32 {
 ### V2 Contract (after upgrade)
 
 ```rust
-pub fn init(env: Env, counter: u32, name: String) {
-    migrate_if_needed(&env);  // <-- Automatic migration
+pub fn init(env: Env, admin: Address, counter: u32, name: String) {
+    admin.require_auth();
+    env.storage().instance().set(&DataKey::Admin, &admin);
     env.storage().persistent().set(&DataKey::CounterV2, &counter);
     env.storage().persistent().set(&DataKey::NameV2, &name);
 }
 
-pub fn get_counter(env: Env) -> u32 {
-    migrate_if_needed(&env);  // <-- Automatic migration
-    env.storage().persistent().get(&DataKey::CounterV2).unwrap_or(0)
+pub fn migrate(env: Env) {  // <-- Admin-gated, explicit migration
+    read_admin(&env).require_auth();
+    migrate_if_needed(&env);
 }
 
-pub fn get_name(env: Env) -> String {
-    migrate_if_needed(&env);  // <-- Automatic migration
-    env.storage().persistent().get(&DataKey::NameV2).unwrap_or(String::from_str(&env, "unknown"))
+pub fn get_counter(env: Env) -> u32 {  // <-- Read-only: never writes storage
+    if get_version(&env) == VERSION_1 {
+        read_v1_counter(&env)
+    } else {
+        env.storage().persistent().get(&DataKey::CounterV2).unwrap_or(0)
+    }
+}
+
+pub fn get_name(env: Env) -> String {  // <-- Read-only: never writes storage
+    if get_version(&env) == VERSION_1 {
+        String::from_str(&env, "migrated")
+    } else {
+        env.storage().persistent().get(&DataKey::NameV2).unwrap_or(String::from_str(&env, "unknown"))
+    }
 }
 ```
 
@@ -146,12 +159,12 @@ fn test_migration_from_v1_to_v2() {
 
 ## Best Practices
 
-### 1. Always Check Version First
+### 1. Check Version in Writes, Never in Getters
 
-Every storage-accessing function should call `migrate_if_needed()` at the start:
+State-changing functions should call `migrate_if_needed()` at the start. Getters must not write, so they compute the migrated values instead of calling it:
 
 ```rust
-pub fn some_function(env: Env) {
+pub fn some_write(env: Env) {
     migrate_if_needed(&env);
     // Now safe to access storage
 }
@@ -225,10 +238,10 @@ fn migrate_if_needed(env: &Env) {
 2. **Mint some data** in production
 3. **Build v2 wasm** with migration logic
 4. **Upgrade the contract** using the admin's upgrade authority
-5. **Call any function** on the upgraded contract
-   - Automatically triggers migration
+5. **Call `migrate()`** as the admin on the upgraded contract
+   - Persists the migration; calling it again is a no-op
    - Data is preserved in new layout
-6. **Verify** with queries to new functions
+6. **Verify** with `version()` (should be `2`) and queries to new functions
 
 ## Related Patterns
 
