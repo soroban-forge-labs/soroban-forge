@@ -15,6 +15,7 @@ use soroban_sdk::{contracterror, contract, contractimpl, contracttype, Env, Stri
 #[repr(u32)]
 pub enum Error {
     AlreadyInitialized = 1,
+    NotInitialized = 2,
 }
 
 
@@ -70,6 +71,16 @@ fn get_version(env: &Env) -> u32 {
         VERSION_1
     } else {
         0
+    }
+}
+
+/// Panics unless the contract has been set up by `init` or carries v1 data.
+///
+/// Calls made before `init` must fail without writing anything: a write here
+/// would leave state behind that makes the later `init` refuse to run.
+fn ensure_initialized(env: &Env) {
+    if get_version(env) == 0 {
+        panic_with_error!(env, Error::NotInitialized);
     }
 }
 
@@ -188,18 +199,21 @@ impl StorageMigration {
 
     /// Get the current counter value (v2 layout).
     pub fn get_counter(env: Env) -> u32 {
+        ensure_initialized(&env);
         Self::migrate_if_needed(&env);
         get_counter_internal(&env)
     }
 
     /// Get the current name (v2 layout).
     pub fn get_name(env: Env) -> String {
+        ensure_initialized(&env);
         Self::migrate_if_needed(&env);
         get_name_internal(&env)
     }
 
     /// Increment the counter (v2 layout).
     pub fn increment(env: Env) {
+        ensure_initialized(&env);
         Self::migrate_if_needed(&env);
         let current = get_counter_internal(&env);
         put_counter(&env, current + 1);
@@ -208,6 +222,7 @@ impl StorageMigration {
 
     /// Update the name (v2 layout).
     pub fn set_name(env: Env, new_name: String) {
+        ensure_initialized(&env);
         Self::migrate_if_needed(&env);
         put_name(&env, &new_name);
         extend_instance_ttl(&env);
