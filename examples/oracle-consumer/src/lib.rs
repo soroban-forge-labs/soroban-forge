@@ -52,6 +52,7 @@ pub enum Error {
     InvalidPrice = 3,
     InvalidDecimals = 4,
     ArithmeticOverflow = 5,
+    InvalidAmount = 6,
 }
 
 #[contracttype]
@@ -118,7 +119,11 @@ impl OracleConsumerContract {
 
     /// Convert `amount` (in the base asset's smallest unit) into its value
     /// denominated in the oracle's quote asset, using the latest price.
+    /// Panics with `InvalidAmount` if `amount` is negative.
     pub fn convert(env: Env, amount: i128) -> i128 {
+        if amount < 0 {
+            panic_with_error!(&env, Error::InvalidAmount);
+        }
         let price = Self::get_price(env.clone());
         let decimals: u32 = env
             .storage()
