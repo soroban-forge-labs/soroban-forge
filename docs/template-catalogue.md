@@ -305,7 +305,7 @@ The contract stores a set of ed25519 signer public keys and a threshold
 provided. Operations on the account contract itself (such as
 `set_threshold`) additionally require signatures from *every* signer.
 
-**Entrypoints:** `set_threshold`, `threshold`
+**Entrypoints:** `set_threshold`, `threshold`, `signers`
 
 **When to pick it:** an account that should require M-of-N co-signers for every outgoing action
 

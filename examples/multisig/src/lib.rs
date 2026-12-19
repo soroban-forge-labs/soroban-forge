@@ -149,6 +149,11 @@ impl MultisigContract {
     pub fn threshold(env: Env) -> u32 {
         env.storage().instance().get(&DataKey::Threshold).unwrap()
     }
+
+    /// Current signer public keys (`N`), in the order they were set.
+    pub fn signers(env: Env) -> Vec<BytesN<32>> {
+        env.storage().instance().get(&DataKey::Signers).unwrap()
+    }
 }
 
 #[contractimpl]
