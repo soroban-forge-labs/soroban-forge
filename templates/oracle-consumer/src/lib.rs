@@ -21,6 +21,9 @@ pub const DAY_IN_LEDGERS: u32 = 17_280;
 pub const INSTANCE_TTL: u32 = 30 * DAY_IN_LEDGERS;
 /// Threshold at which instance storage TTL is extended (29 days).
 pub const INSTANCE_TTL_THRESHOLD: u32 = INSTANCE_TTL - DAY_IN_LEDGERS;
+/// Maximum number of seconds an oracle timestamp may be ahead of the ledger
+/// clock before the price is rejected as invalid.
+pub const MAX_CLOCK_SKEW: u64 = 60;
 
 fn extend_instance_ttl(env: &Env) {
     env.storage()
@@ -52,6 +55,7 @@ pub enum Error {
     InvalidPrice = 3,
     InvalidDecimals = 4,
     ArithmeticOverflow = 5,
+    FuturePrice = 6,
 }
 
 #[contracttype]
@@ -104,7 +108,11 @@ impl OracleConsumerContract {
         match client.lastprice(&asset) {
             Some(data) => {
                 let max_age: u64 = env.storage().instance().get(&DataKey::MaxPriceAge).unwrap();
-                if env.ledger().timestamp().saturating_sub(data.timestamp) > max_age {
+                let now = env.ledger().timestamp();
+                if data.timestamp > now.saturating_add(MAX_CLOCK_SKEW) {
+                    panic_with_error!(&env, Error::FuturePrice);
+                }
+                if now.saturating_sub(data.timestamp) > max_age {
                     panic_with_error!(&env, Error::StalePrice);
                 }
                 if data.price <= 0 {
