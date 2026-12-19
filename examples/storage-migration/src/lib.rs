@@ -179,7 +179,11 @@ impl StorageMigration {
 
         // Write to v2 persistent storage
         put_counter(env, v1_counter);
-        put_name(env, &String::from_str(env, "migrated"));
+        // Keep a name that is already stored; only fall back to the default
+        // when none exists, so the migration never overwrites live data.
+        if !env.storage().persistent().has(&DataKey::NameV2) {
+            put_name(env, &String::from_str(env, "migrated"));
+        }
 
         // Optionally: remove v1 keys to clean up
         // env.storage().persistent().remove(&DataKey::CounterV1);
