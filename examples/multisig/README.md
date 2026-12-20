@@ -9,8 +9,15 @@ The contract implements `soroban_sdk::auth::CustomAccountInterface`, so its
 deployed address can be used anywhere an `Address` is expected. Any
 `require_auth` for that address invokes `__check_auth` here, which demands at
 least `threshold` valid ed25519 signatures from the configured signer set —
-and signatures from *every* signer for changes to the account itself
-(e.g. `set_threshold`).
+and at least `admin_threshold` signatures for changes to the account itself
+(`rotate_signers`, `set_threshold`, `set_admin_threshold`).
+
+The admin threshold defaults to every signer, so out of the box a single
+lost key blocks signer rotation. Lowering it with `set_admin_threshold` lets
+the remaining signers rotate out a lost key, but it is a trade-off: any group
+of that size can change the signer set and threshold on its own, so a
+compromised group of that size can take over the account. Choose it with that
+in mind.
 
 > **Warning**: account contracts guard real funds and require rigorous review.
 > This template is a learning/starting point, not an audited wallet.
