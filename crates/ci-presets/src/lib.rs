@@ -533,7 +533,7 @@ pub fn format_report(
         out.push_str("\npush a tag matching `v*.*.*` (e.g. `v0.1.0`) to build the wasm,\n");
         out.push_str("verify the build is reproducible, and publish it to a GitHub Release\n");
         out.push_str(
-            "with a SHA256 checksum and detached signatures. Uses the default GITHUB_TOKEN — no secrets needed.\n",
+            "with a SHA256 checksum and keyless Sigstore signature bundles (cosign). Uses the default GITHUB_TOKEN and its OIDC identity — no secrets needed.\n",
         );
     }
     out
