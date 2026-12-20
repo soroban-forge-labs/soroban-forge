@@ -199,6 +199,7 @@ impl ForgePlugin for InitPlugin {
                 dependabot: matches.get_flag("dependabot"),
                 msrv: matches.get_one::<String>("msrv").cloned(),
                 max_size: matches.get_one::<u64>("max-size").copied(),
+                ..Default::default()
             };
             let providers = soroban_forge_ci_presets::parse_providers(
                 matches

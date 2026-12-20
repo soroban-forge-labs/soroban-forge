@@ -58,6 +58,18 @@ cache key, create
 The workflow, job, and step IDs correspond to the `ci-init-step` markers in
 the source preset files under `presets/github/`.
 
+To override steps for a single run without creating override files, pass
+`--template <file>`. The file holds one `# ci-init-step: <name>` line per step,
+each followed by its replacement YAML list item; a template entry takes
+precedence over the matching override file. An unknown step name is an error.
+
+```yaml
+# ci-init-step: build-test/build-and-test/rust-cache
+- uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32  # v2
+  with:
+    key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+```
+
 ### Updating stellar-cli in presets
 
 The testnet deploy preset (`presets/github/testnet-deploy.yml`) installs `stellar-cli`

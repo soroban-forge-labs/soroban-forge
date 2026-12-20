@@ -8,6 +8,7 @@ use include_dir::{include_dir, Dir};
 use serde::Deserialize;
 use soroban_forge_core::render::{render_str, Vars};
 use soroban_forge_core::{ForgeContext, ForgeError, ForgePlugin, Result};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
@@ -114,7 +115,85 @@ fn project_name(dir: &Path, ctx: &ForgeContext) -> String {
         .unwrap_or_else(|| "contract".to_string())
 }
 
-fn render_preset(dir: &Path, provider: &str, contents: &str, vars: &Vars) -> Result<String> {
+/// Parse a `--template` file: a sequence of `# ci-init-step: <name>` blocks,
+/// each followed by the replacement YAML list item for that step.
+fn parse_step_template(raw: &str) -> Result<BTreeMap<String, String>> {
+    let mut steps: BTreeMap<String, String> = BTreeMap::new();
+    let mut current: Option<(String, String)> = None;
+    for line in raw.split_inclusive('\n') {
+        if let Some(marker) = line.trim_start().strip_prefix(STEP_MARKER) {
+            if let Some((name, body)) = current.take() {
+                insert_step_template(&mut steps, name, body)?;
+            }
+            current = Some((marker.trim().to_string(), String::new()));
+        } else if let Some((_, body)) = current.as_mut() {
+            body.push_str(line);
+        } else if !line.trim().is_empty() {
+            return Err(ForgeError::InvalidArgument(format!(
+                "template content must start with a `{STEP_MARKER}<name>` line"
+            )));
+        }
+    }
+    if let Some((name, body)) = current.take() {
+        insert_step_template(&mut steps, name, body)?;
+    }
+    Ok(steps)
+}
+
+fn insert_step_template(
+    steps: &mut BTreeMap<String, String>,
+    name: String,
+    body: String,
+) -> Result<()> {
+    if name.is_empty() {
+        return Err(ForgeError::InvalidArgument(
+            "template step marker has no name".to_string(),
+        ));
+    }
+    if body.trim().is_empty() {
+        return Err(ForgeError::InvalidArgument(format!(
+            "template step `{name}` has no YAML step"
+        )));
+    }
+    if steps.insert(name.clone(), body.trim_end().to_string()).is_some() {
+        return Err(ForgeError::InvalidArgument(format!(
+            "template step `{name}` is defined more than once"
+        )));
+    }
+    Ok(())
+}
+
+/// Every `ci-init-step` marker declared by the presets under `dir`, sorted.
+fn known_step_markers(dir: &Dir<'_>) -> Vec<String> {
+    fn walk(dir: &Dir<'_>, markers: &mut Vec<String>) {
+        for file in dir.files() {
+            let Some(text) = file.contents_utf8() else {
+                continue;
+            };
+            for line in text.lines() {
+                if let Some(marker) = line.trim_start().strip_prefix(STEP_MARKER) {
+                    markers.push(marker.trim().to_string());
+                }
+            }
+        }
+        for sub in dir.dirs() {
+            walk(sub, markers);
+        }
+    }
+    let mut markers = Vec::new();
+    walk(dir, &mut markers);
+    markers.sort_unstable();
+    markers.dedup();
+    markers
+}
+
+fn render_preset(
+    dir: &Path,
+    provider: &str,
+    contents: &str,
+    vars: &Vars,
+    template_steps: &BTreeMap<String, String>,
+) -> Result<String> {
     let rendered = render_str(contents, vars);
     if provider != "github" || !rendered.contains(STEP_MARKER) {
         return Ok(rendered);
@@ -161,7 +240,10 @@ fn render_preset(dir: &Path, provider: &str, contents: &str, vars: &Vars) -> Res
         }
 
         let override_path = dir.join(format!("{STEP_OVERRIDES_DIR}/{marker}.yml"));
-        if override_path.exists() {
+        if let Some(template) = template_steps.get(marker) {
+            let override_rendered = render_str(template, vars);
+            output.push_str(&indent_step(&override_rendered, step_indent, marker)?);
+        } else if override_path.exists() {
             let override_contents = std::fs::read_to_string(&override_path)
                 .map_err(ForgeError::io(format!("reading {}", override_path.display())))?;
             let override_rendered = render_str(&override_contents, vars);
@@ -220,6 +302,8 @@ pub struct GenerateOptions {
     pub msrv: Option<String>,
     pub dependabot: bool,
     pub max_size: Option<u64>,
+    /// Replacement YAML keyed by `ci-init-step` marker, from `--template`.
+    pub step_overrides: BTreeMap<String, String>,
 }
 
 /// Validate that `msrv` follows a `major.minor` (optionally `.patch`) pattern,
@@ -258,6 +342,16 @@ pub fn generate(
             available_providers().join(", ")
         ))
     })?;
+
+    if !opts.step_overrides.is_empty() {
+        let known = known_step_markers(provider_dir);
+        if let Some(unknown) = opts.step_overrides.keys().find(|name| !known.contains(name)) {
+            return Err(ForgeError::InvalidArgument(format!(
+                "unknown ci-init-step `{unknown}` for provider `{provider}` (known steps: {})",
+                known.join(", ")
+            )));
+        }
+    }
 
     let mut vars = Vars::new();
     let max_size = opts.max_size.unwrap_or(DEFAULT_MAX_SIZE);
@@ -341,7 +435,7 @@ pub fn generate(
         std::fs::create_dir_all(&dest_dir)
             .map_err(ForgeError::io(format!("creating {}", dest_dir.display())))?;
         let out_path = dest_dir.join(name);
-        let rendered = render_preset(dir, provider, contents, &vars)?;
+        let rendered = render_preset(dir, provider, contents, &vars, &opts.step_overrides)?;
         if diff_only {
             print_diff(&out_path, &rendered)?;
         } else {
@@ -607,6 +701,12 @@ impl ForgePlugin for CiPresetsPlugin {
             .arg(Arg::new("release").long("release").action(ArgAction::SetTrue))
             .arg(Arg::new("diff").long("diff").action(ArgAction::SetTrue))
             .arg(Arg::new("path").long("path"))
+            .arg(
+                Arg::new("template")
+                    .long("template")
+                    .value_name("FILE")
+                    .help("Replace named `ci-init-step` blocks; FILE holds `# ci-init-step: <name>` blocks, each followed by its replacement YAML step"),
+            )
             .arg(Arg::new("force").long("force").action(ArgAction::SetTrue))
             .arg(
                 Arg::new("remove")
@@ -636,6 +736,15 @@ impl ForgePlugin for CiPresetsPlugin {
                 })
             })
             .unwrap_or(DEFAULT_MAX_SIZE);
+        let step_overrides = match matches.get_one::<String>("template") {
+            Some(path) => {
+                let path = ctx.cwd.join(path);
+                let raw = std::fs::read_to_string(&path)
+                    .map_err(ForgeError::io(format!("reading {}", path.display())))?;
+                parse_step_template(&raw)?
+            }
+            None => BTreeMap::new(),
+        };
         let opts = GenerateOptions {
             deploy: matches.get_flag("deploy"),
             security_scan: matches.get_flag("security-scan"),
@@ -647,6 +756,7 @@ impl ForgePlugin for CiPresetsPlugin {
             msrv: matches.get_one::<String>("msrv").cloned(),
             dependabot: matches.get_flag("dependabot"),
             max_size: Some(max_size),
+            step_overrides,
         };
 
         if let Some(ref msrv) = opts.msrv {
