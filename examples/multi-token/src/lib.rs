@@ -25,6 +25,8 @@ pub enum Error {
     MismatchedLengths = 3,
     /// `accept_admin` or `cancel_admin_proposal` called with no proposal pending.
     NoPendingAdmin = 4,
+    /// `transfer_from` or `transfer_batch_from` called by an operator that is not approved for `from`.
+    NotApprovedForAll = 5,
 }
 
 #[contracttype]
@@ -36,12 +38,20 @@ pub struct BalanceKey {
 
 #[contracttype]
 #[derive(Clone)]
+pub struct ApprovalKey {
+    pub owner: Address,
+    pub operator: Address,
+}
+
+#[contracttype]
+#[derive(Clone)]
 pub enum DataKey {
     Admin,
     PendingAdmin,
     Name,
     Symbol,
     Balance(BalanceKey),
+    Approval(ApprovalKey),
 }
 
 fn extend_instance(env: &Env) {
@@ -80,6 +90,41 @@ fn spend_balance(env: &Env, owner: &Address, id: u32, amount: i128) {
 
 fn receive_balance(env: &Env, owner: &Address, id: u32, amount: i128) {
     write_balance(env, owner, id, read_balance(env, owner, id) + amount);
+}
+
+fn is_approved(env: &Env, owner: &Address, operator: &Address) -> bool {
+    let key = DataKey::Approval(ApprovalKey {
+        owner: owner.clone(),
+        operator: operator.clone(),
+    });
+    if let Some(approved) = env.storage().persistent().get::<_, bool>(&key) {
+        env.storage().persistent().extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
+        approved
+    } else {
+        false
+    }
+}
+
+fn write_approval(env: &Env, owner: &Address, operator: &Address, approved: bool) {
+    let key = DataKey::Approval(ApprovalKey {
+        owner: owner.clone(),
+        operator: operator.clone(),
+    });
+    if approved {
+        env.storage().persistent().set(&key, &true);
+        env.storage().persistent().extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
+    } else {
+        env.storage().persistent().remove(&key);
+    }
+}
+
+/// Authorizes `operator` to move tokens out of `from`. The owner may always
+/// move its own tokens; anyone else needs an approval from `from`.
+fn require_operator(env: &Env, operator: &Address, from: &Address) {
+    operator.require_auth();
+    if operator != from && !is_approved(env, from, operator) {
+        panic_with_error!(env, Error::NotApprovedForAll);
+    }
 }
 
 fn require_same_length(env: &Env, len_a: u32, len_b: u32) {
@@ -163,6 +208,17 @@ pub struct TransferBatch {
     pub to: Address,
     pub ids: Vec<u32>,
     pub amounts: Vec<i128>,
+}
+
+/// Emitted when an owner grants or revokes an operator. Topics: ("approval_for_all", owner, operator); data: approved.
+#[contractevent(topics = ["approval_for_all"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ApprovalForAll {
+    #[topic]
+    pub owner: Address,
+    #[topic]
+    pub operator: Address,
+    pub approved: bool,
 }
 
 /// Emitted on a single burn. Topics: ("burn", from, id); data: amount.
@@ -305,6 +361,60 @@ impl MultiTokenContract {
 
     pub fn transfer_batch(env: Env, from: Address, to: Address, ids: Vec<u32>, amounts: Vec<i128>) {
         from.require_auth();
+        extend_instance(&env);
+        require_same_length(&env, ids.len(), amounts.len());
+        for i in 0..ids.len() {
+            let id = ids.get(i).unwrap();
+            let amount = amounts.get(i).unwrap();
+            check_nonnegative(&env, amount);
+            spend_balance(&env, &from, id, amount);
+            receive_balance(&env, &to, id, amount);
+        }
+        TransferBatch { from, to, ids, amounts }.publish(&env);
+    }
+
+    /// Grant or revoke `operator` the right to move all of `owner`'s tokens.
+    /// Requires owner authorization.
+    pub fn set_approval_for_all(env: Env, owner: Address, operator: Address, approved: bool) {
+        owner.require_auth();
+        extend_instance(&env);
+        write_approval(&env, &owner, &operator, approved);
+        ApprovalForAll { owner, operator, approved }.publish(&env);
+    }
+
+    /// Return whether `operator` is approved to move all tokens owned by `owner`.
+    pub fn is_approved_for_all(env: Env, owner: Address, operator: Address) -> bool {
+        is_approved(&env, &owner, &operator)
+    }
+
+    /// Transfer `id` from `from` to `to` on behalf of `operator`.
+    /// `operator` must be `from` itself or approved for `from`.
+    pub fn transfer_from(
+        env: Env,
+        operator: Address,
+        from: Address,
+        to: Address,
+        id: u32,
+        amount: i128,
+    ) {
+        require_operator(&env, &operator, &from);
+        extend_instance(&env);
+        check_nonnegative(&env, amount);
+        spend_balance(&env, &from, id, amount);
+        receive_balance(&env, &to, id, amount);
+        Transfer { from, to, id, amount }.publish(&env);
+    }
+
+    /// Batch form of `transfer_from`. `operator` must be `from` itself or approved for `from`.
+    pub fn transfer_batch_from(
+        env: Env,
+        operator: Address,
+        from: Address,
+        to: Address,
+        ids: Vec<u32>,
+        amounts: Vec<i128>,
+    ) {
+        require_operator(&env, &operator, &from);
         extend_instance(&env);
         require_same_length(&env, ids.len(), amounts.len());
         for i in 0..ids.len() {
