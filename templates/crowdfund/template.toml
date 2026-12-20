@@ -1,3 +1,4 @@
+maturity = "example"
 description = "escrow/deadline crowdfunding contract"
 
 [post_generate]

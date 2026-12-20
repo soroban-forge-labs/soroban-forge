@@ -1,3 +1,4 @@
+maturity = "example"
 description = "uncollateralized single-transaction loan repaid via a borrower callback"
 
 [post_generate]

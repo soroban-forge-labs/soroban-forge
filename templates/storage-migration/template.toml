@@ -1,3 +1,4 @@
+maturity = "example"
 description = "storage migration from v1 to v2 with version-marker pattern"
 
 [post_generate]

@@ -79,6 +79,7 @@ mod tests {
                 name,
                 description: description.to_string(),
                 variables: Vec::new(),
+                maturity: Default::default(),
             })
             .collect()
     }

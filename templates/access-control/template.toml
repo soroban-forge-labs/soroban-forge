@@ -1,3 +1,4 @@
+maturity = "example"
 description = "role-based access control — grant/revoke/has-role with an admin role that administers other roles"
 
 [post_generate]

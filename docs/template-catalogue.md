@@ -8,42 +8,44 @@ cargo build --release --bin soroban-forge
 scripts/gen-template-catalogue.py
 ```
 
-| template | what it demonstrates |
-|----------|----------------------|
-| [`access-control`](#access-control) | role-based access control — grant/revoke/has-role with an admin role that administers other roles |
-| [`allowlist-token`](#allowlist-token) | allowlist-gated token with admin-managed transfer restrictions |
-| [`amm`](#amm) | constant-product AMM / liquidity pool (x*y=k, 0.3% fee) |
-| [`atomic-swap`](#atomic-swap) | atomic two-party token swap with dual authorization |
-| [`cross-contract`](#cross-contract) | two-contract workspace demonstrating cross-contract calls with authorization |
-| [`crowdfund`](#crowdfund) | escrow/deadline crowdfunding contract |
-| [`dutch-auction`](#dutch-auction) | descending-price auction with linear price decay and immediate settlement |
-| [`english-auction`](#english-auction) | no description available |
-| [`escrow`](#escrow) | token escrow with approval or timeout-based refund path |
-| [`faucet`](#faucet) | token faucet dispensing a fixed amount per address with a cooldown |
-| [`flash-loan`](#flash-loan) | uncollateralized single-transaction loan repaid via a borrower callback |
-| [`governance`](#governance) | DAO governance with one-member-one-vote, quorum, and proposal execution |
-| [`hello-world`](#hello-world) | minimal greeter contract (recommended starting point) |
-| [`lottery`](#lottery) | randomized lottery with ticket purchases and prize pool distribution |
-| [`merkle-airdrop`](#merkle-airdrop) | one-claim-per-address airdrop verified against a merkle root |
-| [`multi-token`](#multi-token) | a multi-token contract (erc1155-style) managing many token ids with per-id, per-owner balances in a single contract instance |
-| [`multisig`](#multisig) | M-of-N multisig account contract (CustomAccountInterface) |
-| [`nft`](#nft) | NFT (non-fungible token) with per-token metadata and minting |
-| [`nft-marketplace`](#nft-marketplace) | NFT marketplace for listing, buying, and cancelling sales with configurable fees |
-| [`oracle-consumer`](#oracle-consumer) | consumes price data from an external oracle (e.g. Reflector) |
-| [`pausable`](#pausable) | admin-controlled circuit breaker gating guarded entrypoints |
-| [`payment-splitter`](#payment-splitter) | splits received funds between payees by fixed shares |
-| [`prediction-market`](#prediction-market) | binary outcome market with oracle resolution and parimutuel payouts |
-| [`soulbound`](#soulbound) | soulbound (non-transferable) token contract |
-| [`staking`](#staking) | proportional reward staking with O(1) acc_reward_per_share accumulator |
-| [`storage-migration`](#storage-migration) | storage layout migration from v1 to v2 with version-marker pattern |
-| [`streaming`](#streaming) | streams tokens linearly over time with cancels and withdrawals |
-| [`subscription`](#subscription) | recurring payment charged once per elapsed interval |
-| [`timelock`](#timelock) | timelock controller for delayed execution and cancellation of queued calls |
-| [`token`](#token) | SEP-41 fungible token (soroban_sdk::token::TokenInterface) |
-| [`upgradeable`](#upgradeable) | admin-gated upgradeable contract (update_current_contract_wasm) |
-| [`vesting`](#vesting) | token vesting with cliff + linear release schedule |
-| [`wrapped-asset`](#wrapped-asset) | mints a wrapper token on deposit and burns it on withdraw 1:1 |
-| [`yield-vault`](#yield-vault) | ERC-4626-style yield vault with proportional shares and vault-favoured rounding |
+**Maturity** is set by each template's `template.toml` and is also reported by `soroban-forge new --list-templates --json`: `example` is teaching code that is not reviewed for production use, `reviewed` has been checked by maintainers, and `audited` has been checked by an external auditor.
+
+| template | maturity | what it demonstrates |
+|----------|----------|----------------------|
+| [`access-control`](#access-control) | example | role-based access control — grant/revoke/has-role with an admin role that administers other roles |
+| [`allowlist-token`](#allowlist-token) | example | allowlist-gated token with admin-managed transfer restrictions |
+| [`amm`](#amm) | example | constant-product AMM / liquidity pool (x*y=k, 0.3% fee) |
+| [`atomic-swap`](#atomic-swap) | example | atomic two-party token swap with dual authorization |
+| [`cross-contract`](#cross-contract) | example | two-contract workspace demonstrating cross-contract calls with authorization |
+| [`crowdfund`](#crowdfund) | example | escrow/deadline crowdfunding contract |
+| [`dutch-auction`](#dutch-auction) | example | descending-price auction with linear price decay and immediate settlement |
+| [`english-auction`](#english-auction) | example | no description available |
+| [`escrow`](#escrow) | example | token escrow with approval or timeout-based refund path |
+| [`faucet`](#faucet) | example | token faucet dispensing a fixed amount per address with a cooldown |
+| [`flash-loan`](#flash-loan) | example | uncollateralized single-transaction loan repaid via a borrower callback |
+| [`governance`](#governance) | example | DAO governance with one-member-one-vote, quorum, and proposal execution |
+| [`hello-world`](#hello-world) | example | minimal greeter contract (recommended starting point) |
+| [`lottery`](#lottery) | example | randomized lottery with ticket purchases and prize pool distribution |
+| [`merkle-airdrop`](#merkle-airdrop) | example | one-claim-per-address airdrop verified against a merkle root |
+| [`multi-token`](#multi-token) | example | a multi-token contract (erc1155-style) managing many token ids with per-id, per-owner balances in a single contract instance |
+| [`multisig`](#multisig) | example | M-of-N multisig account contract (CustomAccountInterface) |
+| [`nft`](#nft) | example | NFT (non-fungible token) with per-token metadata and minting |
+| [`nft-marketplace`](#nft-marketplace) | example | NFT marketplace for listing, buying, and cancelling sales with configurable fees |
+| [`oracle-consumer`](#oracle-consumer) | example | consumes price data from an external oracle (e.g. Reflector) |
+| [`pausable`](#pausable) | example | admin-controlled circuit breaker gating guarded entrypoints |
+| [`payment-splitter`](#payment-splitter) | example | splits received funds between payees by fixed shares |
+| [`prediction-market`](#prediction-market) | example | binary outcome market with oracle resolution and parimutuel payouts |
+| [`soulbound`](#soulbound) | example | soulbound (non-transferable) token contract |
+| [`staking`](#staking) | example | proportional reward staking with O(1) acc_reward_per_share accumulator |
+| [`storage-migration`](#storage-migration) | example | storage layout migration from v1 to v2 with version-marker pattern |
+| [`streaming`](#streaming) | example | streams tokens linearly over time with cancels and withdrawals |
+| [`subscription`](#subscription) | example | recurring payment charged once per elapsed interval |
+| [`timelock`](#timelock) | example | timelock controller for delayed execution and cancellation of queued calls |
+| [`token`](#token) | example | SEP-41 fungible token (soroban_sdk::token::TokenInterface) |
+| [`upgradeable`](#upgradeable) | example | admin-gated upgradeable contract (update_current_contract_wasm) |
+| [`vesting`](#vesting) | example | token vesting with cliff + linear release schedule |
+| [`wrapped-asset`](#wrapped-asset) | example | mints a wrapper token on deposit and burns it on withdraw 1:1 |
+| [`yield-vault`](#yield-vault) | example | ERC-4626-style yield vault with proportional shares and vault-favoured rounding |
 
 ## access-control
 
@@ -61,8 +63,6 @@ own entrypoints.
 
 ## allowlist-token
 
-> `templates/allowlist-token/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 An allowlist-gated token where transfers are restricted to addresses
 approved by an admin.
 
@@ -71,8 +71,6 @@ approved by an admin.
 **When to pick it:** regulatory or KYC'd transfers where only admin-approved addresses may hold or move the token
 
 ## amm
-
-> `templates/amm/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 A two-token constant-product automated market maker (`x * y = k`).
 
@@ -92,8 +90,6 @@ standard Soroban token interface (e.g. Stellar Asset Contracts).
 **When to pick it:** a self-contained two-token constant-product pool, when you don't need a separate LP-share token contract
 
 ## atomic-swap
-
-> `templates/atomic-swap/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 Atomic swap: exchange two token amounts between two parties in a single
 authorized transaction. Both parties must authorize the swap; if either
@@ -137,8 +133,6 @@ Backers `pledge` a token until the deadline. Afterwards, either the owner
 
 ## dutch-auction
 
-> `templates/dutch-auction/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 Dutch Auction contract — descending price auction.
 
 A descending-price auction where the price decays linearly from a start
@@ -157,8 +151,6 @@ the current price.
 
 ## escrow
 
-> `templates/escrow/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 token escrow with approval or timeout-based refund path
 
 **Entrypoints:** `initialize`, `deposit`, `approve_release`, `refund_on_timeout`, `get_state`
@@ -166,8 +158,6 @@ token escrow with approval or timeout-based refund path
 **When to pick it:** a single buyer/seller trade that needs an approval-or-timeout release path, without building a marketplace
 
 ## faucet
-
-> `templates/faucet/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 Token faucet dispensing a fixed amount per address with a cooldown.
 
@@ -202,8 +192,6 @@ what can go wrong goes wrong in the *contracts around* the pool.
 
 ## governance
 
-> `templates/governance/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 DAO-style governance: members open proposals and vote on them; a proposal
 executes once its voting period ends with quorum and a majority in favour.
 
@@ -237,8 +225,6 @@ minimal greeter contract (recommended starting point)
 
 ## lottery
 
-> `templates/lottery/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 Lottery / raffle using a commit-reveal scheme for randomness.
 
 * **Enter** — during the commit phase, entrants submit a commitment
@@ -256,8 +242,6 @@ Lottery / raffle using a commit-reveal scheme for randomness.
 **When to pick it:** on-chain randomness where no single party (including the drawer) should be able to bias the outcome
 
 ## merkle-airdrop
-
-> `templates/merkle-airdrop/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 Merkle airdrop — one claim per eligible address, proven against a root.
 
@@ -283,8 +267,6 @@ hashing against the contract's.
 
 ## multi-token
 
-> `templates/multi-token/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 A multi-token contract (ERC1155-style) managing many token ids with
 per-id, per-owner balances in a single contract instance.
 
@@ -293,8 +275,6 @@ per-id, per-owner balances in a single contract instance.
 **When to pick it:** one contract instance needs to manage many distinct token ids (ERC1155-style), not a single fungible/NFT asset
 
 ## multisig
-
-> `templates/multisig/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 An M-of-N multisig account contract.
 
@@ -311,8 +291,6 @@ provided. Operations on the account contract itself (such as
 
 ## nft
 
-> `templates/nft/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 A non-fungible token (NFT) contract implementing ownership, per-token
 metadata URIs, admin-gated minting, transfers, and burning.
 
@@ -321,8 +299,6 @@ metadata URIs, admin-gated minting, transfers, and burning.
 **When to pick it:** a standalone non-fungible token with per-token metadata and admin-gated minting
 
 ## nft-marketplace
-
-> `templates/nft-marketplace/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 NFT Marketplace contract.
 
@@ -335,8 +311,6 @@ conforming to the `nft` template's interface.
 **When to pick it:** listing and buying/selling NFTs (from an `nft`-shaped contract) with a protocol fee, without writing escrow logic yourself
 
 ## oracle-consumer
-
-> `templates/oracle-consumer/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 An oracle-consumer contract: reads the latest price for a configured
 asset from an external oracle contract and uses it to convert amounts.
@@ -352,8 +326,6 @@ or, as in the tests, at a small mock oracle contract.
 
 ## pausable
 
-> `templates/pausable/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 A minimal circuit breaker: the admin fixed at deploy time can `pause` and
 `unpause` the contract, and every guarded entrypoint refuses to run while
 it is paused.
@@ -368,8 +340,6 @@ so state stays inspectable during an incident.
 **When to pick it:** a circuit breaker you can drop into any contract to freeze guarded entrypoints during an incident
 
 ## payment-splitter
-
-> `templates/payment-splitter/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 Payment splitter — distributes received funds to payees by fixed shares.
 
@@ -430,8 +400,6 @@ proportion to what they staked:
 
 ## soulbound
 
-> `templates/soulbound/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 A soulbound (non-transferable) token contract: admin-gated minting,
 self-service burning, and a `transfer` entrypoint that is always
 rejected — tokens are permanently bound to the address they were
@@ -442,8 +410,6 @@ minted to.
 **When to pick it:** non-transferable tokens — reputation, credentials, or membership marks that must stay with the original holder
 
 ## staking
-
-> `templates/staking/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 proportional reward staking with O(1) acc_reward_per_share accumulator
 
@@ -465,8 +431,6 @@ and is idempotent.
 
 ## streaming
 
-> `templates/streaming/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 Streaming payments — a token released continuously over time.
 
 Tokens are locked in the contract and become claimable by a recipient
@@ -483,8 +447,6 @@ pro-rata to elapsed time since the stream started:
 **When to pick it:** continuous, claimable-anytime payment release over a fixed duration (vesting without a cliff)
 
 ## subscription
-
-> `templates/subscription/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 Subscription — a recurring payment charged once per elapsed interval.
 
@@ -508,8 +470,6 @@ in and the merchant pulls the fee once per interval:
 
 ## timelock
 
-> `templates/timelock/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 timelock controller for delayed execution and cancellation of queued calls
 
 **Entrypoints:** `initialize`, `get_min_delay`, `set_min_delay`, `has_role`, `grant_role`, `revoke_role`, `hash_operation`, `get_operation_state`, `get_operation`, `queue`, `execute`, `cancel`
@@ -529,8 +489,6 @@ Based on the patterns in the official `stellar/soroban-examples` token.
 
 ## upgradeable
 
-> `templates/upgradeable/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 admin-gated upgradeable contract (update_current_contract_wasm)
 
 **Entrypoints:** `admin`, `upgrade`
@@ -538,8 +496,6 @@ admin-gated upgradeable contract (update_current_contract_wasm)
 **When to pick it:** learning or bootstrapping the minimal admin-gated `upgrade(new_wasm_hash)` pattern
 
 ## vesting
-
-> `templates/vesting/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 Token vesting with cliff + linear release schedule.
 
@@ -559,8 +515,6 @@ over time according to a configurable vesting schedule:
 
 ## wrapped-asset
 
-> `templates/wrapped-asset/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
-
 Wrapped asset — mints a wrapper balance on deposit, burns it on withdraw,
 always 1:1 with an underlying SEP-41 token locked in the contract.
 
@@ -576,8 +530,6 @@ always 1:1 with an underlying SEP-41 token locked in the contract.
 **When to pick it:** a 1:1 wrapper around an existing SEP-41 token, e.g. to give it a different contract identity
 
 ## yield-vault
-
-> `templates/yield-vault/` has no `template.toml` manifest — variables and post-generate hints for it, if any, are not declared.
 
 ERC-4626-style yield vault with proportional shares and vault-favoured rounding
 

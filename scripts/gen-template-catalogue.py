@@ -94,7 +94,7 @@ def entrypoints(lib_rs: Path) -> list[str]:
 NO_DESCRIPTION = "no description available"
 
 
-def template_data(name: str, description: str) -> dict:
+def template_data(name: str, description: str, maturity: str) -> dict:
     tdir = TEMPLATES_DIR / name
     has_manifest = (tdir / "template.toml").exists()
 
@@ -126,6 +126,7 @@ def template_data(name: str, description: str) -> dict:
     return {
         "name": name,
         "description": description,
+        "maturity": maturity,
         "doc": doc,
         "entrypoints": eps,
         "has_manifest": has_manifest,
@@ -162,12 +163,17 @@ def render(templates: list[dict]) -> str:
         "scripts/gen-template-catalogue.py",
         "```",
         "",
-        "| template | what it demonstrates |",
-        "|----------|----------------------|",
+        "**Maturity** is set by each template's `template.toml` and is also reported by"
+        " `soroban-forge new --list-templates --json`: `example` is teaching code that is not"
+        " reviewed for production use, `reviewed` has been checked by maintainers, and"
+        " `audited` has been checked by an external auditor.",
+        "",
+        "| template | maturity | what it demonstrates |",
+        "|----------|----------|----------------------|",
     ]
     for t in templates:
         summary = t["description"]
-        lines.append(f"| [`{t['name']}`](#{t['name']}) | {summary} |")
+        lines.append(f"| [`{t['name']}`](#{t['name']}) | {t['maturity']} | {summary} |")
     lines.append("")
 
     for t in templates:
@@ -216,7 +222,9 @@ def main() -> int:
             + " — add one in scripts/gen-template-catalogue.py"
         )
 
-    templates = [template_data(t["name"], t["description"]) for t in cli_templates]
+    templates = [
+        template_data(t["name"], t["description"], t["maturity"]) for t in cli_templates
+    ]
     templates.sort(key=lambda t: t["name"])
     rendered = render(templates)
 

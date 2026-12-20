@@ -1,3 +1,4 @@
+maturity = "example"
 description = "binary outcome market with oracle resolution and parimutuel payouts"
 
 [post_generate]

@@ -69,6 +69,20 @@ impl TemplateVariable {
     }
 }
 
+/// How far a template has been vetted for production use. Shown in the
+/// template catalogue and in `templates --json`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Maturity {
+    /// Teaching code that shows a pattern. Not reviewed for production use.
+    #[default]
+    Example,
+    /// Reviewed by maintainers for correctness and security, never externally audited.
+    Reviewed,
+    /// Checked by an external auditor.
+    Audited,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 struct PostGenerate {
     #[serde(default)]
@@ -84,6 +98,9 @@ pub struct TemplateManifest {
     /// Minimum soroban-forge version required to use this template (e.g., "0.5.0").
     #[serde(default, rename = "min-forge-version")]
     pub min_forge_version: Option<String>,
+    /// How production-ready the template is. Defaults to `example`.
+    #[serde(default)]
+    pub maturity: Maturity,
     /// Custom variables this template needs.
     #[serde(default, rename = "variable", alias = "variables")]
     pub variables: Vec<TemplateVariable>,
@@ -286,6 +303,7 @@ mod tests {
         TemplateManifest {
             description: None,
             min_forge_version: None,
+            maturity: Maturity::default(),
             variables: vars.to_vec(),
             post_generate: PostGenerate::default(),
         }

@@ -18,7 +18,7 @@
 pub mod license;
 pub mod manifest;
 
-pub use manifest::{TemplateManifest, TemplateVariable};
+pub use manifest::{Maturity, TemplateManifest, TemplateVariable};
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, IsTerminal, Write};
@@ -219,6 +219,8 @@ pub struct TemplateInfo {
     pub description: String,
     /// Custom variables declared in the template's template.toml
     pub variables: Vec<manifest::TemplateVariable>,
+    /// Maturity declared in the template's template.toml (`example` when unset).
+    pub maturity: manifest::Maturity,
 }
 
 /// Return metadata for every bundled template, sorted by name.
@@ -229,17 +231,17 @@ pub fn template_catalog() -> Vec<TemplateInfo> {
     available_templates()
         .into_iter()
         .map(|name| {
-            let variables = bundled_manifest(name)
+            let manifest = bundled_manifest(name)
                 .ok()
                 .flatten()
-                .map(|m| m.variables)
                 .unwrap_or_default();
             TemplateInfo {
                 name,
                 description: template_description(name)
                     .unwrap_or("no description available")
                     .to_string(),
-                variables,
+                variables: manifest.variables,
+                maturity: manifest.maturity,
             }
         })
         .collect()
