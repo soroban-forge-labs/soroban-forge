@@ -15,6 +15,7 @@ use soroban_sdk::{contracterror, contract, contractimpl, contracttype, Env, Stri
 #[repr(u32)]
 pub enum Error {
     AlreadyInitialized = 1,
+    CounterOverflow = 2,
 }
 
 
@@ -199,10 +200,16 @@ impl StorageMigration {
     }
 
     /// Increment the counter (v2 layout).
+    ///
+    /// Panics with `Error::CounterOverflow` if the counter is already `u32::MAX`.
     pub fn increment(env: Env) {
         Self::migrate_if_needed(&env);
         let current = get_counter_internal(&env);
-        put_counter(&env, current + 1);
+        let next = match current.checked_add(1) {
+            Some(next) => next,
+            None => panic_with_error!(&env, Error::CounterOverflow),
+        };
+        put_counter(&env, next);
         extend_instance_ttl(&env);
     }
 
