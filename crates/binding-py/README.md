@@ -1,6 +1,6 @@
 # soroban-forge-bindings-py
 
-`soroban-forge bindings-py` — generates `client.py`: a typed Python client
+`soroban-forge bindings python` (also available as `soroban-forge bindings-py`) — generates `client.py`: a typed Python client
 from a built contract's wasm, one method per entrypoint. Mirrors
 `soroban-forge-bindings-ts`'s public surface
 (`read_crate_name`/`locate_wasm`/`generate_bindings`,
@@ -88,14 +88,19 @@ print(tx.result)
   programmatic API behind `bindings-py`
 - `BindingsPyPlugin` — the `ForgePlugin` impl
 
-## Why `bindings-py`, not `bindings py`
+## `bindings python` and `bindings-py`
+
+`bindings python` is the canonical spelling; `bindings-py` (alias
+`bindings-python`) is kept as a top-level command for existing scripts. Both
+take identical flags and run the same code.
 
 `soroban-forge-core`'s plugin dispatch maps one top-level subcommand name to
 exactly one plugin (`crates/core/src/cli.rs`), and `soroban-forge-bindings-ts`
-already owns `bindings` (with `ts` as its only sub-subcommand). Adding `py`
-there would mean this crate depending on `bindings-ts`, which the "modules
-never depend on each other" rule in `CONTRIBUTING.md` rules out. So this is
-its own top-level command instead.
+owns `bindings` (with `ts` as its sub-subcommand). Mounting `python` from this
+crate would mean depending on `bindings-ts`, which the "modules never depend
+on each other" rule in `CONTRIBUTING.md` rules out. So the root binary
+(`src/main.rs`) assembles `bindings` from both generators, and this crate only
+exposes `BindingsPyPlugin::python_subcommand()`.
 
 ## Testing
 

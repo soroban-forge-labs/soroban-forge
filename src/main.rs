@@ -1,4 +1,33 @@
-use soroban_forge_core::ForgePlugin;
+use clap::{ArgMatches, Command};
+use soroban_forge_bindings_py::BindingsPyPlugin;
+use soroban_forge_bindings_ts::BindingsTsPlugin;
+use soroban_forge_core::{ForgeContext, ForgePlugin, Result};
+
+/// The top-level `bindings` command: `bindings ts` and `bindings python`.
+///
+/// Lives here rather than in either generator crate because a top-level
+/// name maps to exactly one plugin, and the generator crates must not depend
+/// on each other. This crate depends on both, so it can mount both.
+struct BindingsPlugin;
+
+impl ForgePlugin for BindingsPlugin {
+    fn name(&self) -> &'static str {
+        "bindings"
+    }
+
+    fn command(&self) -> Command {
+        BindingsTsPlugin
+            .command()
+            .subcommand(BindingsPyPlugin::python_subcommand())
+    }
+
+    fn run(&self, matches: &ArgMatches, ctx: &ForgeContext) -> Result<()> {
+        match matches.subcommand() {
+            Some(("python", sub)) => BindingsPyPlugin.run(sub, ctx),
+            _ => BindingsTsPlugin.run(matches, ctx),
+        }
+    }
+}
 
 fn main() {
     let plugins: Vec<Box<dyn ForgePlugin>> = vec![
@@ -8,8 +37,8 @@ fn main() {
         Box::new(soroban_forge_testgen::TestgenPlugin),
         Box::new(soroban_forge_ci_presets::CiPresetsPlugin),
         Box::new(soroban_forge_doctor::DoctorPlugin),
-        Box::new(soroban_forge_bindings_ts::BindingsTsPlugin),
-        Box::new(soroban_forge_bindings_py::BindingsPyPlugin),
+        Box::new(BindingsPlugin),
+        Box::new(BindingsPyPlugin),
         Box::new(soroban_forge_templates::TemplatesPlugin),
         Box::new(soroban_forge_spec::SpecPlugin),
         Box::new(soroban_forge_verify::VerifyPlugin),
