@@ -1,7 +1,7 @@
 use super::*;
 use soroban_sdk::{
     testutils::storage::{Instance as _, Persistent as _},
-    testutils::Ledger as _,
+    testutils::{Address as _, Ledger as _},
     Env, String,
 };
 
@@ -13,7 +13,7 @@ fn test_init_v2_state() {
     let initial_counter = 42;
     let name = String::from_str(&env, "Alice");
 
-    client.init(&initial_counter, &name);
+    client.init(&Address::generate(&env), &initial_counter, &name);
 
     assert_eq!(client.get_counter(), 42);
     assert_eq!(client.get_name(), name);
@@ -28,7 +28,7 @@ fn test_increment() {
     let initial_counter = 10;
     let name = String::from_str(&env, "Bob");
 
-    client.init(&initial_counter, &name);
+    client.init(&Address::generate(&env), &initial_counter, &name);
     client.increment();
     client.increment();
 
@@ -40,7 +40,7 @@ fn test_set_name() {
     let env = Env::default();
     let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
 
-    client.init(&0, &String::from_str(&env, "original"));
+    client.init(&Address::generate(&env), &0, &String::from_str(&env, "original"));
     assert_eq!(client.get_name(), String::from_str(&env, "original"));
 
     let new_name = String::from_str(&env, "updated");
@@ -136,7 +136,7 @@ fn test_v2_state_functions_without_v1_data() {
     let initial_counter = 5;
     let name = String::from_str(&env, "v2_init");
 
-    client.init(&initial_counter, &name);
+    client.init(&Address::generate(&env), &initial_counter, &name);
 
     // All operations should work without issues
     assert_eq!(client.get_counter(), 5);
@@ -197,8 +197,8 @@ fn test_init_twice_fails() {
     let env = Env::default();
     let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
 
-    client.init(&1, &String::from_str(&env, "first"));
-    client.init(&999, &String::from_str(&env, "overwrite"));
+    client.init(&Address::generate(&env), &1, &String::from_str(&env, "first"));
+    client.init(&Address::generate(&env), &999, &String::from_str(&env, "overwrite"));
 }
 
 #[test]
@@ -207,11 +207,11 @@ fn test_second_init_leaves_state_untouched() {
     let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
 
     let name = String::from_str(&env, "first");
-    client.init(&1, &name);
+    client.init(&Address::generate(&env), &1, &name);
     client.increment();
 
     assert!(client
-        .try_init(&999, &String::from_str(&env, "overwrite"))
+        .try_init(&Address::generate(&env), &999, &String::from_str(&env, "overwrite"))
         .is_err());
     assert_eq!(client.get_counter(), 2);
     assert_eq!(client.get_name(), name);
@@ -230,7 +230,9 @@ fn test_init_cannot_clobber_migrated_v1_state() {
     });
 
     // init would otherwise migrate and then overwrite the migrated counter.
-    assert!(client.try_init(&0, &String::from_str(&env, "reset")).is_err());
+    assert!(client
+        .try_init(&Address::generate(&env), &0, &String::from_str(&env, "reset"))
+        .is_err());
 
     // The migration example still works end to end.
     assert_eq!(client.get_counter(), 77);
@@ -246,7 +248,7 @@ fn test_storage_survives_ledger_advance_past_default_ttl() {
 
     let initial_counter = 42;
     let name = String::from_str(&env, "Alice");
-    client.init(&initial_counter, &name);
+    client.init(&Address::generate(&env), &initial_counter, &name);
 
     // Verify initial state and TTL extensions
     assert_eq!(client.get_counter(), 42);

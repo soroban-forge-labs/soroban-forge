@@ -8,7 +8,10 @@
 
 #![no_std]
 
-use soroban_sdk::{contracterror, contract, contractimpl, contracttype, Env, String, panic_with_error};
+use soroban_sdk::{
+    contracterror, contract, contractimpl, contracttype, panic_with_error, Address, BytesN, Env,
+    String,
+};
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -42,6 +45,8 @@ pub enum DataKey {
     /// V2 storage: counter + name
     CounterV2,
     NameV2,
+    /// The address allowed to call `upgrade`
+    Admin,
 }
 
 // Contract version constants
@@ -76,6 +81,10 @@ fn get_version(env: &Env) -> u32 {
 
 fn set_version(env: &Env, version: u32) {
     env.storage().instance().set(&DataKey::Version, &version);
+}
+
+fn read_admin(env: &Env) -> Address {
+    env.storage().instance().get(&DataKey::Admin).unwrap()
 }
 
 fn put_counter(env: &Env, counter: u32) {
@@ -115,15 +124,15 @@ pub struct StorageMigration;
 
 #[contractimpl]
 impl StorageMigration {
-    /// Initialize a fresh contract with a counter and name (v2 layout).
+    /// Initialize a fresh contract with an admin, a counter and a name (v2 layout).
     ///
     /// Runs once. It refuses whenever state already exists — v2 data from an
     /// earlier `init` or a completed migration, or v1 data still waiting to
     /// be migrated — so it can neither overwrite live state nor clobber a
     /// migration.
     /// A contract upgraded from v1 needs no `init`: its data is migrated on
-    /// first use.
-    pub fn init(env: Env, initial_counter: u32, name: String) {
+    /// first use. Its admin must already be stored by the v1 code.
+    pub fn init(env: Env, admin: Address, initial_counter: u32, name: String) {
         // Existing state of either layout means this contract is already set
         // up. (A fresh contract has neither key; `migrate_if_needed` is not
         // called here because an unset version reads as 0.)
@@ -137,10 +146,21 @@ impl StorageMigration {
             panic_with_error!(&env, Error::AlreadyInitialized);
         }
 
-        // Set the v2 state
+        // Set the admin and the v2 state
+        env.storage().instance().set(&DataKey::Admin, &admin);
         put_counter(&env, initial_counter);
         put_name(&env, &name);
         set_version(&env, CURRENT_VERSION);
+        extend_instance_ttl(&env);
+    }
+
+    /// Replace the contract's Wasm with `new_wasm_hash`. Admin only.
+    ///
+    /// Storage is not touched here: a v1 contract's data is migrated on the
+    /// first call after the upgrade, as described in `migrate_if_needed`.
+    pub fn upgrade(env: Env, new_wasm_hash: BytesN<32>) {
+        read_admin(&env).require_auth();
+        env.deployer().update_current_contract_wasm(new_wasm_hash);
         extend_instance_ttl(&env);
     }
 
