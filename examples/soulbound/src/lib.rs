@@ -1,7 +1,7 @@
 //! A soulbound (non-transferable) token contract: admin-gated minting,
-//! self-service burning, and a `transfer` entrypoint that is always
-//! rejected — tokens are permanently bound to the address they were
-//! minted to.
+//! self-service burning by the holder, admin revocation, and a `transfer`
+//! entrypoint that is always rejected — tokens are permanently bound to the
+//! address they were minted to.
 
 #![no_std]
 
@@ -57,6 +57,24 @@ fn extend_instance_ttl(env: &Env) {
         .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL);
 }
 
+/// Delete `token_id` (currently owned by `owner`) and decrement `owner`'s balance.
+fn remove_token(env: &Env, token_id: u32, owner: &Address) {
+    let owner_key = DataKey::Owner(token_id);
+    env.storage().persistent().remove(&owner_key);
+
+    let uri_key = DataKey::Uri(token_id);
+    env.storage().persistent().remove(&uri_key);
+
+    let balance_key = DataKey::Balance(owner.clone());
+    let balance = SoulboundContract::balance_of(env.clone(), owner.clone());
+    if balance > 0 {
+        env.storage()
+            .persistent()
+            .set(&balance_key, &(balance - 1));
+        extend_persistent_ttl(env, &balance_key);
+    }
+}
+
 /// Emitted when the admin proposes a successor.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -82,6 +100,16 @@ pub struct AdminProposalCancelled {
     #[topic]
     pub admin: Address,
     pub pending: Address,
+}
+
+/// Emitted when the admin revokes a token from its holder.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TokenRevoked {
+    #[topic]
+    pub admin: Address,
+    pub owner: Address,
+    pub token_id: u32,
 }
 
 #[contract]
@@ -243,20 +271,25 @@ impl SoulboundContract {
             panic_with_error!(&env, Error::NotAuthorized);
         }
 
-        let owner_key = DataKey::Owner(token_id);
-        env.storage().persistent().remove(&owner_key);
+        remove_token(&env, token_id, &from);
+    }
 
-        let uri_key = DataKey::Uri(token_id);
-        env.storage().persistent().remove(&uri_key);
+    /// Revoke `token_id` from its holder, e.g. a credential issued by mistake
+    /// or one that has expired. Requires admin authorization.
+    pub fn revoke(env: Env, token_id: u32) {
+        let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
+        admin.require_auth();
+        extend_instance_ttl(&env);
 
-        let balance_key = DataKey::Balance(from.clone());
-        let balance = Self::balance_of(env.clone(), from);
-        if balance > 0 {
-            env.storage()
-                .persistent()
-                .set(&balance_key, &(balance - 1));
-            extend_persistent_ttl(&env, &balance_key);
+        let owner = Self::owner_of(env.clone(), token_id);
+        remove_token(&env, token_id, &owner);
+
+        TokenRevoked {
+            admin,
+            owner,
+            token_id,
         }
+        .publish(&env);
     }
 }
 

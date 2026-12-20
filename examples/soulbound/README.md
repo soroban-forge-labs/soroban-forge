@@ -2,7 +2,7 @@
 
 A soulbound (non-transferable) token contract for Stellar/Soroban, generated with [soroban-forge](https://github.com/soroban-forge-labs/soroban-forge).
 
-Tokens are minted directly to an owner address by an admin and can never be transferred — only minted or burned.
+Tokens are minted directly to an owner address by an admin and can never be transferred — only minted, burned by the holder, or revoked by the admin.
 
 ## Commands
 
