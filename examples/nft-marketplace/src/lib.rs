@@ -96,6 +96,17 @@ pub struct Bought {
     pub price: i128,
 }
 
+/// Emitted when a seller changes a listing's price. Topics: ("price_upd", seller); data: [nft_contract, token_id, new_price].
+#[contractevent(topics = ["price_upd"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PriceUpdated {
+    #[topic]
+    pub seller: Address,
+    pub nft_contract: Address,
+    pub token_id: u32,
+    pub new_price: i128,
+}
+
 /// Emitted when a seller cancels. Topics: ("cancel", seller); data: [nft_contract, token_id].
 #[contractevent(topics = ["cancel"], data_format = "vec")]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -330,6 +341,46 @@ impl NftMarketplaceContract {
             nft_contract,
             token_id,
             price: listing.price,
+        }
+        .publish(&env);
+    }
+
+    /// Change the price of an active listing. The NFT stays in escrow and the
+    /// protocol fee recorded at listing time is unchanged.
+    /// Requires `seller` authorization.
+    pub fn update_price(
+        env: Env,
+        seller: Address,
+        nft_contract: Address,
+        token_id: u32,
+        new_price: i128,
+    ) {
+        seller.require_auth();
+        extend_instance_ttl(&env);
+
+        if new_price <= 0 {
+            panic_with_error!(&env, Error::InvalidPrice);
+        }
+
+        let key = DataKey::Listing(nft_contract.clone(), token_id);
+        let mut listing: Listing = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::ListingNotFound));
+        if listing.seller != seller {
+            panic_with_error!(&env, Error::NotAuthorized);
+        }
+
+        listing.price = new_price;
+        env.storage().persistent().set(&key, &listing);
+        extend_persistent_ttl(&env, &key);
+
+        PriceUpdated {
+            seller,
+            nft_contract,
+            token_id,
+            new_price,
         }
         .publish(&env);
     }
