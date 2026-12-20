@@ -8,12 +8,11 @@ use soroban_sdk::{
 #[test]
 fn test_init_v2_state() {
     let env = Env::default();
-    let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
-
-    let initial_counter = 42;
     let name = String::from_str(&env, "Alice");
-
-    client.init(&initial_counter, &name);
+    let client = StorageMigrationClient::new(
+        &env,
+        &env.register(StorageMigration, (42u32, name.clone())),
+    );
 
     assert_eq!(client.get_counter(), 42);
     assert_eq!(client.get_name(), name);
@@ -23,12 +22,9 @@ fn test_init_v2_state() {
 #[test]
 fn test_increment() {
     let env = Env::default();
-    let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
-
-    let initial_counter = 10;
     let name = String::from_str(&env, "Bob");
+    let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, (10u32, name)));
 
-    client.init(&initial_counter, &name);
     client.increment();
     client.increment();
 
@@ -38,9 +34,11 @@ fn test_increment() {
 #[test]
 fn test_set_name() {
     let env = Env::default();
-    let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
+    let client = StorageMigrationClient::new(
+        &env,
+        &env.register(StorageMigration, (0u32, String::from_str(&env, "original"))),
+    );
 
-    client.init(&0, &String::from_str(&env, "original"));
     assert_eq!(client.get_name(), String::from_str(&env, "original"));
 
     let new_name = String::from_str(&env, "updated");
@@ -129,14 +127,10 @@ fn test_migration_preserves_v1_counter() {
 #[test]
 fn test_v2_state_functions_without_v1_data() {
     let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
-    let client = StorageMigrationClient::new(&env, &contract_id);
-
-    // Initialize with v2 state (no v1 migration)
-    let initial_counter = 5;
+    // Construct with v2 state (no v1 migration)
     let name = String::from_str(&env, "v2_init");
-
-    client.init(&initial_counter, &name);
+    let contract_id = env.register(StorageMigration, (5u32, name.clone()));
+    let client = StorageMigrationClient::new(&env, &contract_id);
 
     // All operations should work without issues
     assert_eq!(client.get_counter(), 5);
@@ -192,61 +186,11 @@ fn test_migration_with_multiple_data_points() {
 }
 
 #[test]
-#[should_panic]
-fn test_init_twice_fails() {
-    let env = Env::default();
-    let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
-
-    client.init(&1, &String::from_str(&env, "first"));
-    client.init(&999, &String::from_str(&env, "overwrite"));
-}
-
-#[test]
-fn test_second_init_leaves_state_untouched() {
-    let env = Env::default();
-    let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
-
-    let name = String::from_str(&env, "first");
-    client.init(&1, &name);
-    client.increment();
-
-    assert!(client
-        .try_init(&999, &String::from_str(&env, "overwrite"))
-        .is_err());
-    assert_eq!(client.get_counter(), 2);
-    assert_eq!(client.get_name(), name);
-}
-
-#[test]
-fn test_init_cannot_clobber_migrated_v1_state() {
-    let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
-    let client = StorageMigrationClient::new(&env, &contract_id);
-
-    // A contract upgraded from v1 with live data.
-    env.as_contract(&contract_id, || {
-        env.storage().instance().set(&DataKey::CounterV1, &77u32);
-        env.storage().instance().set(&DataKey::Version, &1u32);
-    });
-
-    // init would otherwise migrate and then overwrite the migrated counter.
-    assert!(client.try_init(&0, &String::from_str(&env, "reset")).is_err());
-
-    // The migration example still works end to end.
-    assert_eq!(client.get_counter(), 77);
-    assert_eq!(client.get_name(), String::from_str(&env, "migrated"));
-    assert_eq!(client.version(), 2);
-}
-
-#[test]
 fn test_storage_survives_ledger_advance_past_default_ttl() {
     let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
-    let client = StorageMigrationClient::new(&env, &contract_id);
-
-    let initial_counter = 42;
     let name = String::from_str(&env, "Alice");
-    client.init(&initial_counter, &name);
+    let contract_id = env.register(StorageMigration, (42u32, name.clone()));
+    let client = StorageMigrationClient::new(&env, &contract_id);
 
     // Verify initial state and TTL extensions
     assert_eq!(client.get_counter(), 42);

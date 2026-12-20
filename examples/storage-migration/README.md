@@ -92,8 +92,8 @@ pub fn get_counter(env: Env) -> u32 {
 ### V2 Contract (after upgrade)
 
 ```rust
-pub fn init(env: Env, counter: u32, name: String) {
-    migrate_if_needed(&env);  // <-- Automatic migration
+pub fn __constructor(env: Env, counter: u32, name: String) {
+    // Runs once at deploy time; no migration needed on a fresh contract
     env.storage().persistent().set(&DataKey::CounterV2, &counter);
     env.storage().persistent().set(&DataKey::NameV2, &name);
 }
@@ -116,7 +116,7 @@ This template includes tests that verify:
 1. **Direct v1→v2 migration**: Write v1 state, call a v2 function, assert v2 layout
 2. **Idempotency**: Migration runs once and doesn't repeat
 3. **Data preservation**: V1 data is carried forward correctly
-4. **Clean v2 init**: New deployments starting in v2 work fine
+4. **Clean v2 deploy**: New deployments starting in v2 work fine
 
 ```bash
 cargo test

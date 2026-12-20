@@ -8,15 +8,7 @@
 
 #![no_std]
 
-use soroban_sdk::{contracterror, contract, contractimpl, contracttype, Env, String, panic_with_error};
-
-#[contracterror]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-#[repr(u32)]
-pub enum Error {
-    AlreadyInitialized = 1,
-}
-
+use soroban_sdk::{contract, contractimpl, contracttype, Env, String};
 
 /// Ledgers per day, assuming ~5s per ledger.
 pub const DAY_IN_LEDGERS: u32 = 17280;
@@ -114,28 +106,14 @@ pub struct StorageMigration;
 
 #[contractimpl]
 impl StorageMigration {
-    /// Initialize a fresh contract with a counter and name (v2 layout).
+    /// Set up a fresh contract with a counter and name (v2 layout).
     ///
-    /// Runs once. It refuses whenever state already exists — v2 data from an
-    /// earlier `init` or a completed migration, or v1 data still waiting to
-    /// be migrated — so it can neither overwrite live state nor clobber a
-    /// migration.
-    /// A contract upgraded from v1 needs no `init`: its data is migrated on
-    /// first use.
-    pub fn init(env: Env, initial_counter: u32, name: String) {
-        // Existing state of either layout means this contract is already set
-        // up. (A fresh contract has neither key; `migrate_if_needed` is not
-        // called here because an unset version reads as 0.)
-        let instance = env.storage().instance();
-        let persistent = env.storage().persistent();
-        if persistent.has(&DataKey::CounterV2)
-            || instance.has(&DataKey::CounterV2)
-            || persistent.has(&DataKey::CounterV1)
-            || instance.has(&DataKey::CounterV1)
-        {
-            panic_with_error!(&env, Error::AlreadyInitialized);
-        }
-
+    /// Runs once, atomically, at deploy time. Soroban only invokes a
+    /// constructor during deployment, so there is no setup entrypoint left
+    /// to front-run after deploy and no way to overwrite live state.
+    /// A contract upgraded from v1 has no constructor call: its data is
+    /// migrated on first use.
+    pub fn __constructor(env: Env, initial_counter: u32, name: String) {
         // Set the v2 state
         put_counter(&env, initial_counter);
         put_name(&env, &name);
