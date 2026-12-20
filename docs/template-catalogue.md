@@ -175,8 +175,11 @@ Token faucet dispensing a fixed amount per address with a cooldown.
   `amount_per_claim` of the configured token.
 * **Cooldown** — an address must wait `cooldown_seconds` between
   successive claims; claiming before the cooldown elapses panics.
+* **Global cap / allowlist** (optional) — `set_global_cap` limits total claims
+  per window; `set_list_mode` and `set_listed` restrict claims to or away from
+  a list of addresses. Sybil resistance is not provided (see the README).
 
-**Entrypoints:** `initialize`, `fund`, `claim`, `next_claim_time`
+**Entrypoints:** `initialize`, `fund`, `claim`, `next_claim_time`, `set_global_cap`, `set_list_mode`, `set_listed`
 
 **When to pick it:** testnet/devnet token distribution with a per-address cooldown, e.g. for demos or QA environments
 

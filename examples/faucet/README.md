@@ -11,6 +11,21 @@ from the `faucet` template.
    `amount_per_claim` of the configured token.
 3. **Cooldown** — an address must wait `cooldown_seconds` between
    successive claims; claiming early reverts.
+4. **Global cap** (optional) — the admin can limit total claims across all
+   addresses to `max_claims` per `window_seconds` with `set_global_cap`
+   (`max_claims = 0` removes the cap).
+5. **Allowlist / denylist** (optional) — `set_list_mode` selects `Off`,
+   `Allowlist` (only listed addresses may claim) or `Denylist` (listed
+   addresses may not claim); `set_listed` adds or removes an address.
+
+## Limitations
+
+**Sybil resistance is not provided.** The cooldown, allowlist and denylist are
+keyed by address, so one person who controls many addresses can claim once
+per address. The global cap bounds the total drain per window but cannot tell
+people apart. For per-person limits, allowlist verified accounts or use an
+external identity check; otherwise size the faucet so a full drain is
+acceptable.
 
 ## Develop
 
