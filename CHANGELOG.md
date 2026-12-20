@@ -11,7 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   and data, so they appear in the contract spec (#775)
 - `cross-contract` template: both contracts publish `#[contractevent]` structs;
   the two static topics are now `Symbol`s instead of strings (#776)
-- `amm` and `allowlist-token` templates ship a `Cargo.lock` (#777, #778)
+- `amm`, `allowlist-token` and `staking` templates ship a `Cargo.lock` (#777, #778, #790)
 ### Fixed
 
 - `flash-loan` template: the pool now extends its instance TTL on construction
