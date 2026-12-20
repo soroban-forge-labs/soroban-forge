@@ -139,22 +139,13 @@ pub fn generate_bindings_with_options(
     )
 }
 
-/// Generate bindings with an optional TypeScript compilation target written
-/// into the generated `tsconfig.json`.
-pub fn generate_bindings_with_target(
+/// Resolve the built wasm to generate bindings from, plus the package info
+/// read from the contract manifest (if any). With `wasm_override` the manifest
+/// is optional: it only supplies the npm package name and version.
+fn resolve_wasm(
     contract_dir: &Path,
     wasm_override: Option<&Path>,
-    output: &Path,
-    package_name: Option<&str>,
-    react: bool,
-    target: Option<&str>,
-    force: bool,
-) -> Result<PathBuf> {
-    if let Some(name) = package_name {
-        validate_npm_package_name(name)?;
-    }
-    // With --wasm the project manifest is optional: it only supplies the
-    // npm package name and version.
+) -> Result<(PathBuf, Option<PackageInfo>)> {
     let info = match wasm_override {
         Some(_) => read_package_info(contract_dir).ok(),
         None => Some(read_package_info(contract_dir)?),
@@ -171,6 +162,24 @@ pub fn generate_bindings_with_target(
             wasm_path.display()
         )));
     }
+    Ok((wasm_path, info))
+}
+
+/// Generate bindings with an optional TypeScript compilation target written
+/// into the generated `tsconfig.json`.
+pub fn generate_bindings_with_target(
+    contract_dir: &Path,
+    wasm_override: Option<&Path>,
+    output: &Path,
+    package_name: Option<&str>,
+    react: bool,
+    target: Option<&str>,
+    force: bool,
+) -> Result<PathBuf> {
+    if let Some(name) = package_name {
+        validate_npm_package_name(name)?;
+    }
+    let (wasm_path, info) = resolve_wasm(contract_dir, wasm_override)?;
 
     if output.exists() && !force {
         return Err(ForgeError::AlreadyExists(output.to_path_buf()));
@@ -799,7 +808,8 @@ fn bindings_command_error(stderr: &str) -> ForgeError {
     }
 }
 
-fn run_stellar_bindings(wasm: &Path, output: &Path) -> Result<()> {
+/// Arguments passed to `stellar` to generate the TypeScript bindings.
+fn bindings_args(wasm: &Path, output: &Path) -> Result<Vec<String>> {
     let wasm_str = wasm.to_str().ok_or_else(|| {
         ForgeError::Other(format!("wasm path {} is not valid UTF-8", wasm.display()))
     })?;
@@ -813,17 +823,33 @@ fn run_stellar_bindings(wasm: &Path, output: &Path) -> Result<()> {
     // Verified: `--output-dir` is the standard flag name in official `stellar-cli`
     // (`stellar contract bindings typescript --wasm <path> --output-dir <path>`).
     // Confirmed against stellar-cli (v21+ / v22+).
-    let result = std::process::Command::new("stellar")
-        .args([
-            "contract",
-            "bindings",
-            "typescript",
-            "--wasm",
-            wasm_str,
-            "--output-dir",
-            output_str,
-        ])
-        .output();
+    Ok(vec![
+        "contract".into(),
+        "bindings".into(),
+        "typescript".into(),
+        "--wasm".into(),
+        wasm_str.into(),
+        "--output-dir".into(),
+        output_str.into(),
+    ])
+}
+
+/// Quote one argument for display in a copy-pasteable shell command.
+fn shell_quote(arg: &str) -> String {
+    if !arg.is_empty()
+        && arg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':' | '='))
+    {
+        arg.to_string()
+    } else {
+        format!("'{}'", arg.replace('\'', r"'\''"))
+    }
+}
+
+fn run_stellar_bindings(wasm: &Path, output: &Path) -> Result<()> {
+    let args = bindings_args(wasm, output)?;
+    let result = std::process::Command::new("stellar").args(&args).output();
 
     match result {
         Ok(out) if out.status.success() => Ok(()),
@@ -905,6 +931,13 @@ impl ForgePlugin for BindingsTsPlugin {
                             .long("target")
                             .value_name("TARGET")
                             .help("TypeScript target to write to the generated tsconfig.json (for example es2020)"),
+                    )
+                    .arg(
+                        Arg::new("dry-run")
+                            .long("dry-run")
+                            .action(ArgAction::SetTrue)
+                            .conflicts_with("watch")
+                            .help("Print the resolved wasm, output directory and stellar command without running it"),
                     ),
             )
     }
@@ -956,6 +989,33 @@ fn run_ts(matches: &ArgMatches, ctx: &ForgeContext) -> Result<()> {
     let watch = matches.get_flag("watch");
     let react = matches.get_flag("react");
     let target = matches.get_one::<String>("target").map(String::as_str);
+
+    if matches.get_flag("dry-run") {
+        // Resolve everything `generate` would use, but run nothing and write nothing.
+        let (wasm_path, _) = resolve_wasm(&dir, wasm_override.as_deref())?;
+        let args = bindings_args(&wasm_path, &output)?;
+        let command_line = std::iter::once("stellar".to_string())
+            .chain(args.iter().map(|arg| shell_quote(arg)))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if ctx.json {
+            let report = serde_json::json!({
+                "dry_run": true,
+                "wasm_path": wasm_path.display().to_string(),
+                "output_dir": output.display().to_string(),
+                "command": command_line,
+            });
+            println!("{}", serde_json::to_string_pretty(&report).unwrap());
+        } else {
+            println!(
+                "dry run: would generate TypeScript bindings from {}",
+                wasm_path.display()
+            );
+            println!("  -> {}", output.display());
+            println!("  command: {command_line}");
+        }
+        return Ok(());
+    }
 
     if watch {
         // `--watch` always overwrites — that is the whole point of the loop.
