@@ -922,22 +922,25 @@ pub fn generate_bindings(
 
 /// The `bindings-py` subcommand.
 ///
-/// A separate top-level command rather than a `bindings py` sub-subcommand:
-/// `soroban-forge-core`'s plugin dispatch maps one top-level subcommand name
-/// to exactly one plugin, and `soroban-forge-bindings-ts` already owns
-/// `bindings` (with `ts` as its only sub-subcommand). Adding `py` there
-/// would mean this crate depending on `bindings-ts`, which the "modules
-/// never depend on each other" rule (see CONTRIBUTING.md) rules out.
+/// Served as the top-level `bindings-py` command, and as `bindings python`
+/// via [`BindingsPyPlugin::python_subcommand`]. The `bindings` parent is
+/// assembled in the root binary: `soroban-forge-bindings-ts` owns that name,
+/// and mounting `python` from this crate would mean depending on `bindings-ts`,
+/// which the "modules never depend on each other" rule (see CONTRIBUTING.md)
+/// rules out.
 pub struct BindingsPyPlugin;
 
-impl ForgePlugin for BindingsPyPlugin {
-    fn name(&self) -> &'static str {
-        "bindings-py"
+impl BindingsPyPlugin {
+    /// The `python` sub-subcommand, for mounting under `bindings` as
+    /// `bindings python`. Takes exactly the same flags as `bindings-py`; the
+    /// top-level `bindings` plugin (which lives in the root binary, since it
+    /// spans both generators) routes `bindings python` to [`ForgePlugin::run`].
+    pub fn python_subcommand() -> Command {
+        Self::generator_command("python")
     }
 
-    fn command(&self) -> Command {
-        Command::new("bindings-py")
-            .visible_alias("bindings-python")
+    fn generator_command(name: &'static str) -> Command {
+        Command::new(name)
             .about("Generate a typed Python client package from the built contract wasm")
             .long_about(
                 "Generate client.py: a typed Python client, one method per entrypoint, from \
@@ -980,6 +983,16 @@ impl ForgePlugin for BindingsPyPlugin {
                     .action(ArgAction::SetTrue)
                     .help("Overwrite the output directory if it exists"),
             )
+    }
+}
+
+impl ForgePlugin for BindingsPyPlugin {
+    fn name(&self) -> &'static str {
+        "bindings-py"
+    }
+
+    fn command(&self) -> Command {
+        Self::generator_command("bindings-py").visible_alias("bindings-python")
     }
 
     fn run(&self, matches: &ArgMatches, ctx: &ForgeContext) -> Result<()> {
