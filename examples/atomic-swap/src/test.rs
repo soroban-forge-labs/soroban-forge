@@ -1,6 +1,19 @@
 use super::*;
-use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{token::StellarAssetClient, token::TokenClient, Address, Env};
+use soroban_sdk::testutils::{Address as _, Events as _};
+use soroban_sdk::{
+    token::StellarAssetClient, token::TokenClient, Address, Env, Symbol, TryFromVal, Val, Vec,
+};
+
+/// Decode the last published event into (name, party_a, party_b, data values).
+fn last_event(env: &Env) -> (Symbol, Address, Address, Vec<Val>) {
+    let events = env.events().all();
+    let (_contract, topics, data) = events.iter().last().unwrap();
+    let name = Symbol::try_from_val(env, &topics.get(0).unwrap()).unwrap();
+    let party_a = Address::try_from_val(env, &topics.get(1).unwrap()).unwrap();
+    let party_b = Address::try_from_val(env, &topics.get(2).unwrap()).unwrap();
+    let data = Vec::<Val>::try_from_val(env, &data).unwrap();
+    (name, party_a, party_b, data)
+}
 
 struct Tok<'a> {
     address: Address,
@@ -54,6 +67,22 @@ fn successful_two_party_swap() {
     assert_eq!(token_b.client.balance(&alice), 50);
     assert_eq!(token_a.client.balance(&bob), 100);
     assert_eq!(token_b.client.balance(&bob), 450);
+
+    // The swap publishes a single event with both parties as topics.
+    let (name, party_a, party_b, data) = last_event(&env);
+    assert_eq!(name, Symbol::new(&env, "swap"));
+    assert_eq!(party_a, alice);
+    assert_eq!(party_b, bob);
+    assert_eq!(
+        Address::try_from_val(&env, &data.get(0).unwrap()).unwrap(),
+        token_a.address
+    );
+    assert_eq!(
+        Address::try_from_val(&env, &data.get(1).unwrap()).unwrap(),
+        token_b.address
+    );
+    assert_eq!(i128::try_from_val(&env, &data.get(2).unwrap()).unwrap(), 100);
+    assert_eq!(i128::try_from_val(&env, &data.get(3).unwrap()).unwrap(), 50);
 }
 
 #[test]
