@@ -274,6 +274,30 @@ pub fn dispatch(plugins: &[Box<dyn ForgePlugin>], matches: &ArgMatches) -> Resul
     try_run_external(name, sub_matches, &external_forward_env(verbose, quiet, json, yes))
 }
 
+/// Returns `true` when `err` is a broken-pipe failure, i.e. stdout was closed
+/// early by a downstream reader (for example `soroban-forge templates | head`).
+///
+/// Rust's `println!`/`print!` panic on a closed stdout, so the panic payload
+/// carries the message `failed printing to stdout: Broken pipe (os error 32)`.
+/// We detect both the panic payload and a plain `io::Error` of kind
+/// `BrokenPipe` so callers can exit quietly instead of reporting an error.
+pub fn is_broken_pipe(err: &(dyn std::any::Any + Send)) -> bool {
+    if let Some(s) = err.downcast_ref::<&str>() {
+        return s.contains("Broken pipe") || s.contains("broken pipe");
+    }
+    if let Some(s) = err.downcast_ref::<String>() {
+        return s.contains("Broken pipe") || s.contains("broken pipe");
+    }
+    if let Some(io) = err.downcast_ref::<std::io::Error>() {
+        return io.kind() == std::io::ErrorKind::BrokenPipe;
+    }
+    false
+}
+
+/// Exit code used when stdout is closed early (128 + SIGPIPE), matching the
+/// convention used by shells and coreutils.
+pub const BROKEN_PIPE_EXIT_CODE: i32 = 141;
+
 /// Entry point used by the `soroban-forge` binary: parse `std::env::args`,
 /// initialise logging and dispatch.  clap handles `--help`/`--version`/usage
 /// errors itself (printing and exiting), as users expect.
