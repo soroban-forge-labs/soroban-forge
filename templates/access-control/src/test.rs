@@ -1,7 +1,7 @@
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger};
-use soroban_sdk::{symbol_short, Address, Env};
+use soroban_sdk::{symbol_short, Address, Env, IntoVal, Symbol, TryFromVal, Val};
 
 /// A role with no special meaning to the contract, used to show that role
 /// names are just symbols.
@@ -24,6 +24,39 @@ fn setup(env: &Env) -> Fixture<'_> {
         alice: Address::generate(env),
         bob: Address::generate(env),
     }
+}
+
+/// Returns the topics and data of the last event emitted by `contract`.
+fn last_event(env: &Env, contract: &Address) -> (Vec<Val>, Val) {
+    let all = env.events().all();
+    let (addr, topics, data) = all
+        .events()
+        .last()
+        .cloned()
+        .expect("expected at least one event");
+    assert_eq!(&addr, contract, "event emitted by unexpected contract");
+    (topics, data)
+}
+
+/// Asserts the last event emitted by `contract` has exactly `expected_topics`
+/// and data equal to `expected_data`.
+fn assert_last_event<T: IntoVal<Env, Val>>(
+    env: &Env,
+    contract: &Address,
+    expected_topics: Vec<Val>,
+    expected_data: T,
+) {
+    let (topics, data) = last_event(env, contract);
+    assert_eq!(topics, expected_topics, "event topics mismatch");
+    assert_eq!(data, expected_data.into_val(env), "event data mismatch");
+}
+
+fn topics(env: &Env, items: &[Val]) -> Vec<Val> {
+    let mut v = Vec::new(env);
+    for item in items {
+        v.push_back(item.clone());
+    }
+    v
 }
 
 // --- roles ------------------------------------------------------------------
@@ -51,6 +84,77 @@ fn admin_grants_and_revokes_a_role() {
     f.client.revoke_role(&f.admin, &MINTER_ROLE, &f.alice);
     assert!(!f.client.has_role(&MINTER_ROLE, &f.alice));
     assert_eq!(f.client.role_member_count(&MINTER_ROLE), 0);
+}
+
+#[test]
+fn grant_role_emits_role_granted_event() {
+    let env = Env::default();
+    let f = setup(&env);
+
+    f.client.grant_role(&f.admin, &MINTER_ROLE, &f.alice);
+
+    assert_last_event(
+        &env,
+        &f.client.address,
+        topics(
+            &env,
+            &[
+                Symbol::new(&env, "RoleGranted").into_val(&env),
+                MINTER_ROLE.into_val(&env),
+                f.alice.into_val(&env),
+                f.admin.into_val(&env),
+            ],
+        ),
+        (),
+    );
+}
+
+#[test]
+fn revoke_role_emits_role_revoked_event() {
+    let env = Env::default();
+    let f = setup(&env);
+
+    f.client.grant_role(&f.admin, &MINTER_ROLE, &f.alice);
+    f.client.revoke_role(&f.admin, &MINTER_ROLE, &f.alice);
+
+    assert_last_event(
+        &env,
+        &f.client.address,
+        topics(
+            &env,
+            &[
+                Symbol::new(&env, "RoleRevoked").into_val(&env),
+                MINTER_ROLE.into_val(&env),
+                f.alice.into_val(&env),
+                f.admin.into_val(&env),
+            ],
+        ),
+        (),
+    );
+}
+
+#[test]
+fn set_role_admin_emits_role_admin_changed_event() {
+    let env = Env::default();
+    let f = setup(&env);
+
+    f.client
+        .set_role_admin(&f.admin, &MINTER_ROLE, &MANAGER_ROLE);
+
+    assert_last_event(
+        &env,
+        &f.client.address,
+        topics(
+            &env,
+            &[
+                Symbol::new(&env, "RoleAdminChanged").into_val(&env),
+                MINTER_ROLE.into_val(&env),
+                ADMIN_ROLE.into_val(&env),
+                MANAGER_ROLE.into_val(&env),
+            ],
+        ),
+        (),
+    );
 }
 
 #[test]
@@ -210,6 +314,52 @@ fn role_gated_mint_succeeds_for_a_minter() {
 }
 
 #[test]
+fn mint_emits_mint_event() {
+    let env = Env::default();
+    let f = setup(&env);
+
+    f.client.grant_role(&f.admin, &MINTER_ROLE, &f.alice);
+    f.client.mint(&f.alice, &f.bob, &1000);
+
+    assert_last_event(
+        &env,
+        &f.client.address,
+        topics(
+            &env,
+            &[
+                Symbol::new(&env, "Mint").into_val(&env),
+                f.alice.into_val(&env),
+                f.bob.into_val(&env),
+            ],
+        ),
+        1000i128,
+    );
+}
+
+#[test]
+fn burn_emits_burn_event() {
+    let env = Env::default();
+    let f = setup(&env);
+
+    f.client.grant_role(&f.admin, &MINTER_ROLE, &f.alice);
+    f.client.mint(&f.alice, &f.bob, &1000);
+    f.client.burn(&f.bob, &400);
+
+    assert_last_event(
+        &env,
+        &f.client.address,
+        topics(
+            &env,
+            &[
+                Symbol::new(&env, "Burn").into_val(&env),
+                f.bob.into_val(&env),
+            ],
+        ),
+        400i128,
+    );
+}
+
+#[test]
 fn burn_only_debits_the_owner_balance() {
     let env = Env::default();
     let f = setup(&env);
@@ -360,15 +510,71 @@ fn propose_then_accept_hands_over_admin() {
 }
 
 #[test]
-fn propose_and_accept_publish_events() {
+fn propose_admin_emits_admin_proposed_event() {
     let env = Env::default();
     let f = setup(&env);
 
     f.client.propose_admin(&f.admin, &f.alice);
-    assert!(!env.events().all().events().is_empty());
 
+    assert_last_event(
+        &env,
+        &f.client.address,
+        topics(
+            &env,
+            &[
+                Symbol::new(&env, "AdminProposed").into_val(&env),
+                f.admin.into_val(&env),
+                f.alice.into_val(&env),
+            ],
+        ),
+        (),
+    );
+}
+
+#[test]
+fn accept_admin_emits_admin_transferred_event() {
+    let env = Env::default();
+    let f = setup(&env);
+
+    f.client.propose_admin(&f.admin, &f.alice);
     f.client.accept_admin(&f.alice);
-    assert!(!env.events().all().events().is_empty());
+
+    assert_last_event(
+        &env,
+        &f.client.address,
+        topics(
+            &env,
+            &[
+                Symbol::new(&env, "AdminTransferred").into_val(&env),
+                f.admin.into_val(&env),
+                f.alice.into_val(&env),
+            ],
+        ),
+        (),
+    );
+}
+
+#[test]
+fn cancel_admin_proposal_emits_admin_proposal_cancelled_event() {
+    let env = Env::default();
+    let f = setup(&env);
+
+    f.client.propose_admin(&f.admin, &f.alice);
+    f.client.cancel_admin_proposal(&f.admin);
+
+    assert_last_event(
+        &env,
+        &f.client.address,
+        topics(
+            &env,
+            &[
+                Symbol::new(&env, "AdminProposalCancelled").into_val(&env),
+                f.admin.into_val(&env),
+                f.alice.into_val(&env),
+            ],
+        ),
+        (),
+    );
 }
 
 #[test]
@@ -423,7 +629,6 @@ fn non_admin_cannot_cancel() {
     f.client.cancel_admin_proposal(&f.bob);
 }
 
-#[test]
 // --- storage TTL --------------------------------------------------------------
 
 #[test]

@@ -172,6 +172,45 @@ fn increment_overflow_returns_error_and_leaves_count_unchanged() {
 }
 
 #[test]
+fn increment_publishes_event() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+
+    client.increment(&5);
+
+    let events = env.events().all();
+    let last = events.last().expect("increment must publish an event");
+    assert_eq!(
+        last,
+        (
+            client.address.clone(),
+            (symbol_short!("increment"),).into_val(&env),
+            5u32.into_val(&env),
+        )
+    );
+}
+
+#[test]
+fn reset_publishes_event() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+    assert_eq!(client.increment(&5), 5);
+
+    client.reset();
+
+    let events = env.events().all();
+    let last = events.last().expect("reset must publish an event");
+    assert_eq!(
+        last,
+        (
+            client.address.clone(),
+            (symbol_short!("reset"),).into_val(&env),
+            0u32.into_val(&env),
+        )
+    );
+}
+
+#[test]
 fn propose_sets_pending_admin() {
     let env = Env::default();
     let (client, admin) = setup(&env);
