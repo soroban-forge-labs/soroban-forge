@@ -75,3 +75,5 @@ include_dir = "0.7"
 tempfile = "3"
 sha2 = "0.10"
 serde_yaml = "0.9"
+# v3 has no default backend: without these features it falls back to a mock store.
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }

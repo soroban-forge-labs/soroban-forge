@@ -21,7 +21,7 @@
 
 #![no_std]
 
-use soroban_sdk::{contracterror, contract, contractimpl, contracttype, token, Address, Env, Vec, panic_with_error};
+use soroban_sdk::{contracterror, contract, contractevent, contractimpl, contracttype, token, Address, Env, Vec, panic_with_error};
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -60,6 +60,24 @@ fn extend_persistent_ttl(env: &Env, key: &DataKey) {
     env.storage()
         .persistent()
         .extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL);
+}
+
+/// Emitted when tokens are deposited. Topics: ("deposit", from); data: amount.
+#[contractevent(topics = ["deposit"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Deposited {
+    #[topic]
+    pub from: Address,
+    pub amount: i128,
+}
+
+/// Emitted when a payee's cut is paid out. Topics: ("release", payee); data: amount.
+#[contractevent(topics = ["release"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Released {
+    #[topic]
+    pub payee: Address,
+    pub amount: i128,
 }
 
 #[contracttype]
@@ -175,6 +193,8 @@ impl PaymentSplitterContract {
             .instance()
             .set(&DataKey::TotalReceived, &(received + amount));
         extend_instance_ttl(&env);
+
+        Deposited { from, amount }.publish(&env);
     }
 
     /// Shares held by `payee`. Panics for an address that is not a payee.
@@ -237,6 +257,8 @@ impl PaymentSplitterContract {
 
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
         token::Client::new(&env, &token).transfer(&env.current_contract_address(), &payee, &amount);
+
+        Released { payee, amount }.publish(&env);
 
         amount
     }

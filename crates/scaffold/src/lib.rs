@@ -1004,7 +1004,7 @@ fn write_license_file(dest: &Path, license_id: &str, author: &str, force: bool) 
     if path.exists() && !force {
         return Err(ForgeError::AlreadyExists(path));
     }
-    let text = license::license_text(license_id, author, current_year());
+    let text = license::license_text(license_id, author, current_year())?;
     std::fs::write(&path, text).map_err(ForgeError::io(format!("writing {}", path.display())))
 }
 
@@ -1043,7 +1043,7 @@ fn set_cargo_toml_license(dest: &Path, license_id: &str) -> Result<()> {
     let path = dest.join("Cargo.toml");
     let contents = std::fs::read_to_string(&path)
         .map_err(ForgeError::io(format!("reading {}", path.display())))?;
-    let patched = if let Some(field) = license::cargo_license_field(license_id) {
+    let patched = if let Some(field) = license::cargo_license_field(license_id)? {
         contents.replacen(
             "[package]\n",
             &format!("[package]\nlicense = \"{field}\"\n"),
@@ -1494,7 +1494,7 @@ impl ForgePlugin for ScaffoldPlugin {
                 println!("  pre-commit install              # enable the git hooks");
             }
             if let Some(license_id) = matches.get_one::<String>("license") {
-                if let Some(field) = license::cargo_license_field(license_id) {
+                if let Some(field) = license::cargo_license_field(license_id)? {
                     println!("  license: {}", field);
                 }
             }

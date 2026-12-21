@@ -318,3 +318,36 @@ fn optimized_exists(root: &Path, name: &str) -> bool {
     root.join(format!("target/wasm32v1-none/release/{name}.optimized.wasm"))
         .is_file()
 }
+
+// ---- #476 ----
+
+#[test]
+fn in_place_check_over_budget_leaves_the_original_untouched() {
+    for args in [
+        &["optimize", "--in-place", "--check", "--max-size", "5"][..],
+        &["optimize", "--all", "--in-place", "--check", "--max-size", "5"][..],
+    ] {
+        let fixture = single_project();
+        let output = fixture.forge().args(args).output().unwrap();
+
+        assert!(!output.status.success(), "{output:?}");
+        let original = fixture.root.join("target/wasm32v1-none/release/demo.wasm");
+        assert_eq!(std::fs::read(original).unwrap(), WASM, "{args:?}");
+    }
+}
+
+#[test]
+fn in_place_check_within_budget_replaces_the_original() {
+    let fixture = single_project();
+    let output = fixture
+        .forge()
+        .args(["--json", "optimize", "--in-place", "--check", "--max-size", "6"])
+        .output()
+        .unwrap();
+
+    let report = stdout_json(&output);
+    assert_eq!(report["optimized_wasm"], report["wasm"], "{report}");
+    let original = fixture.root.join("target/wasm32v1-none/release/demo.wasm");
+    assert_eq!(std::fs::read(original).unwrap(), &WASM[..6]);
+    assert!(!optimized_exists(&fixture.root, "demo"));
+}

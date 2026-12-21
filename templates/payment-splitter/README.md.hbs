@@ -34,6 +34,16 @@ becomes claimable.
 | `earned(payee)` / `released(payee)` | lifetime entitlement / already withdrawn     |
 | `undistributed()`                   | rounding dust still held by the contract     |
 
+## Events
+
+Each event is a `#[contractevent]` struct, so its schema is part of the contract
+spec that bindings and indexers read.
+
+| event       | topics               | data           |
+|-------------|----------------------|----------------|
+| `Deposited` | `"deposit"`, `from`  | `amount: i128` |
+| `Released`  | `"release"`, `payee` | `amount: i128` |
+
 ## Develop
 
 ```sh
