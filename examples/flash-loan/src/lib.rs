@@ -78,6 +78,8 @@ pub enum Error {
     /// `accept_admin` or `cancel_admin_proposal` was called with no handover
     /// pending.
     NoPendingAdmin = 6,
+    /// A share or fee calculation overflowed `i128`.
+    Overflow = 7,
 }
 
 #[contracttype]
@@ -151,20 +153,25 @@ impl FlashLoanPool {
         } else {
             // Mint proportionally: amount * total_shares / prev_balance.
             // Rounded down — the dust stays in the pool and accrues to the
-            // existing LPs who already own it.
-            (amount * total_shares) / prev_balance
+            // existing LPs who already own it. The product is checked so a
+            // large balance cannot wrap around and mint a bogus share count.
+            Self::mul_div_floor(&env, amount, total_shares, prev_balance)
         };
 
         if shares == 0 {
             panic_with_error!(&env, Error::InvalidAmount);
         }
 
-        env.storage()
-            .instance()
-            .set(&DataKey::TotalShares, &(total_shares + shares));
+        let new_total = total_shares
+            .checked_add(shares)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
+        env.storage().instance().set(&DataKey::TotalShares, &new_total);
 
         let existing = Self::read_shares(&env, &from);
-        Self::write_shares(&env, &from, existing + shares);
+        let new_shares = existing
+            .checked_add(shares)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
+        Self::write_shares(&env, &from, new_shares);
         extend_instance_ttl(&env);
     }
 
@@ -192,14 +199,14 @@ impl FlashLoanPool {
 
         // Shares needed to produce `amount` tokens, rounded up so we never
         // send more than the LP is entitled to.
-        let needed = (amount * total_shares + pool_balance - 1) / pool_balance;
+        let needed = Self::mul_div_ceil(&env, amount, total_shares, pool_balance);
         if needed > shares {
             panic_with_error!(&env, Error::InsufficientLiquidity);
         }
 
         // Actual tokens sent, rounded down; guaranteed >= amount because the
         // share count was rounded up.
-        let tokens = (pool_balance * needed) / total_shares;
+        let tokens = Self::mul_div_floor(&env, pool_balance, needed, total_shares);
 
         Self::write_shares(&env, &to, shares - needed);
         env.storage()
@@ -269,7 +276,7 @@ impl FlashLoanPool {
             panic_with_error!(&env, Error::InvalidAmount);
         }
         let fee_bps: u32 = env.storage().instance().get(&DataKey::FeeBps).unwrap();
-        (amount * i128::from(fee_bps) + BPS_DENOMINATOR - 1) / BPS_DENOMINATOR
+        Self::mul_div_ceil(&env, amount, i128::from(fee_bps), BPS_DENOMINATOR)
     }
 
     /// Liquidity currently available to lend.
@@ -359,6 +366,29 @@ impl FlashLoanPool {
 
     fn token_address(env: &Env) -> Address {
         env.storage().instance().get(&DataKey::Token).unwrap()
+    }
+
+    /// `a * b / d`, rounded down, with a checked product.
+    ///
+    /// Panics with `Error::Overflow` if `a * b` does not fit in an `i128`
+    /// rather than letting the multiplication wrap.
+    fn mul_div_floor(env: &Env, a: i128, b: i128, d: i128) -> i128 {
+        let product = a
+            .checked_mul(b)
+            .unwrap_or_else(|| panic_with_error!(env, Error::Overflow));
+        product / d
+    }
+
+    /// `a * b / d`, rounded up, with a checked product and checked addition
+    /// of the rounding term.
+    fn mul_div_ceil(env: &Env, a: i128, b: i128, d: i128) -> i128 {
+        let product = a
+            .checked_mul(b)
+            .unwrap_or_else(|| panic_with_error!(env, Error::Overflow));
+        let numerator = product
+            .checked_add(d - 1)
+            .unwrap_or_else(|| panic_with_error!(env, Error::Overflow));
+        numerator / d
     }
 
     /// Read one depositor's LP shares, renewing the entry as a side effect.

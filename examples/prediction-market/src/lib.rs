@@ -64,6 +64,8 @@ pub enum Error {
     DeadlinePassed = 11,
     /// The resolution deadline has not been reached yet: refunds are not open.
     DeadlineNotReached = 12,
+    /// An arithmetic operation on pool or stake amounts overflowed.
+    Overflow = 13,
 }
 
 /// Emitted when a stake is escrowed.
@@ -168,7 +170,17 @@ fn pool(env: &Env, outcome: bool) -> i128 {
 }
 
 fn total_pool(env: &Env) -> i128 {
-    pool(env, true) + pool(env, false)
+    pool(env, true)
+        .checked_add(pool(env, false))
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow))
+}
+
+/// `a * b / c`, computed with checked arithmetic so a large product cannot
+/// wrap around before the division.
+fn mul_div(env: &Env, a: i128, b: i128, c: i128) -> i128 {
+    a.checked_mul(b)
+        .and_then(|product| product.checked_div(c))
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow))
 }
 
 fn stake_of(env: &Env, who: &Address, outcome: bool) -> i128 {
@@ -243,13 +255,18 @@ impl PredictionMarketContract {
             &amount,
         );
 
-        let new_stake = stake_of(&env, &from, outcome) + amount;
+        let new_stake = stake_of(&env, &from, outcome)
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
         env.storage()
             .persistent()
             .set(&DataKey::Stake(from.clone(), outcome), &new_stake);
+        let new_pool = pool(&env, outcome)
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
         env.storage()
             .instance()
-            .set(&DataKey::Pool(outcome), &(pool(&env, outcome) + amount));
+            .set(&DataKey::Pool(outcome), &new_pool);
 
         Staked {
             from,
@@ -316,9 +333,15 @@ impl PredictionMarketContract {
             stake_of(&env, &to, !winner)
         } else {
             // A stake on the winning side implies `winning_pool >= stake > 0`,
-            // so the division is safe. Flooring leaves at most
-            // `winning_pool - 1` units of dust in the contract.
-            stake_of(&env, &to, winner) * total_pool(&env) / winning_pool
+            // so the division is safe. The multiplication is checked so a
+            // large pool cannot overflow before the division. Flooring leaves
+            // at most `winning_pool - 1` units of dust in the contract.
+            mul_div(
+                &env,
+                stake_of(&env, &to, winner),
+                total_pool(&env),
+                winning_pool,
+            )
         };
         if payout == 0 {
             panic_with_error!(&env, Error::NothingToClaim);
@@ -353,7 +376,9 @@ impl PredictionMarketContract {
             panic_with_error!(&env, Error::AlreadyClaimed);
         }
 
-        let amount = stake_of(&env, &to, true) + stake_of(&env, &to, false);
+        let amount = stake_of(&env, &to, true)
+            .checked_add(stake_of(&env, &to, false))
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
         if amount == 0 {
             panic_with_error!(&env, Error::NothingToClaim);
         }

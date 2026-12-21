@@ -35,6 +35,7 @@ pub enum Error {
     DepositMustBePositive = 6,
     NotAPayee = 7,
     NothingToRelease = 8,
+    Overflow = 9,
 }
 
 
@@ -60,6 +61,20 @@ fn extend_persistent_ttl(env: &Env, key: &DataKey) {
     env.storage()
         .persistent()
         .extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL);
+}
+
+fn checked_add(env: &Env, a: i128, b: i128) -> i128 {
+    a.checked_add(b).unwrap_or_else(|| panic_with_error!(env, Error::Overflow))
+}
+
+/// Computes `a * b / c` without overflowing the intermediate product.
+fn checked_mul_div(env: &Env, a: i128, b: i128, c: i128) -> i128 {
+    let product = a
+        .checked_mul(b)
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow));
+    product
+        .checked_div(c)
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow))
 }
 
 #[contracttype]
@@ -173,7 +188,7 @@ impl PaymentSplitterContract {
             .unwrap();
         env.storage()
             .instance()
-            .set(&DataKey::TotalReceived, &(received + amount));
+            .set(&DataKey::TotalReceived, &checked_add(&env, received, amount));
         extend_instance_ttl(&env);
     }
 
@@ -202,8 +217,8 @@ impl PaymentSplitterContract {
     pub fn earned(env: Env, payee: Address) -> i128 {
         let share = Self::shares(env.clone(), payee) as i128;
         let total_shares: i128 = Self::total_shares(env.clone()) as i128;
-        let received = Self::total_received(env);
-        received * share / total_shares
+        let received = Self::total_received(env.clone());
+        checked_mul_div(&env, received, share, total_shares)
     }
 
     /// What `payee` can withdraw right now — earned minus already released.
@@ -226,13 +241,13 @@ impl PaymentSplitterContract {
         let released_key = DataKey::Released(payee.clone());
         env.storage()
             .persistent()
-            .set(&released_key, &(released + amount));
+            .set(&released_key, &checked_add(&env, released, amount));
         extend_persistent_ttl(&env, &released_key);
 
         let total_released: i128 = Self::total_released(env.clone());
         env.storage()
             .instance()
-            .set(&DataKey::TotalReleased, &(total_released + amount));
+            .set(&DataKey::TotalReleased, &checked_add(&env, total_released, amount));
         extend_instance_ttl(&env);
 
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
@@ -254,8 +269,8 @@ impl PaymentSplitterContract {
     /// Everything ever deposited.
     pub fn total_received(env: Env) -> i128 {
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
-        token::Client::new(&env, &token).balance(&env.current_contract_address())
-            + Self::total_released(env)
+        let balance = token::Client::new(&env, &token).balance(&env.current_contract_address());
+        checked_add(&env, balance, Self::total_released(env))
     }
 
     /// Everything ever withdrawn by payees.
@@ -272,7 +287,7 @@ impl PaymentSplitterContract {
         let payees = Self::payees(env.clone());
         let mut earned = 0_i128;
         for payee in payees.iter() {
-            earned += Self::earned(env.clone(), payee);
+            earned = checked_add(&env, earned, Self::earned(env.clone(), payee));
         }
         Self::total_received(env) - earned
     }

@@ -469,6 +469,33 @@ fn second_depositor_gets_proportional_shares() {
 }
 
 #[test]
+fn deposit_with_large_balances_does_not_overflow() {
+    let env = Env::default();
+    let ep = empty_pool(&env, FEE_BPS);
+    let lp = Address::generate(&env);
+
+    // A large seed so the share price is well above 1:1, then a deposit whose
+    // `amount * total_shares` product exceeds i128::MAX. Plain `*` would trap
+    // here; checked arithmetic must instead report a contract error.
+    let seed: i128 = 1_000_000_000_000_000_000_000_000_000_000; // 1e30
+    StellarAssetClient::new(&env, &ep.token_id).mint(&lp, &seed);
+    ep.pool.deposit(&lp, &seed);
+    assert_eq!(ep.pool.total_shares(), seed);
+
+    let huge: i128 = i128::MAX / 2;
+    StellarAssetClient::new(&env, &ep.token_id).mint(&lp, &huge);
+    assert_eq!(
+        ep.pool.try_deposit(&lp, &huge),
+        Err(contract_err(Error::Overflow))
+    );
+
+    // The failed deposit left the pool untouched.
+    assert_eq!(ep.pool.balance(), seed);
+    assert_eq!(ep.pool.total_shares(), seed);
+    assert_eq!(ep.pool.shares(&lp), seed);
+}
+
+#[test]
 fn admin_can_propose_and_pending_admin_accepts() {
     let env = Env::default();
     let fx = setup(&env);

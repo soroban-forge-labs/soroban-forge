@@ -639,6 +639,54 @@ fn winners_can_still_claim_after_the_deadline() {
     assert_eq!(s.market.claim(&alice), 1_000);
 }
 
+// --- overflow protection ---
+
+#[test]
+fn large_stakes_do_not_overflow_the_payout_math() {
+    let env = Env::default();
+    let s = setup(&env);
+
+    // Each stake fits in an i128, but stake * total_pool does not.
+    let big = i128::MAX / 2;
+    let alice = staker(&env, &s, YES, big);
+    let bob = staker(&env, &s, NO, big);
+
+    close_betting(&env);
+    s.market.resolve(&s.oracle, &YES);
+
+    // The payout is computed with checked arithmetic, so the claim fails
+    // with a contract error instead of wrapping or panicking.
+    assert_eq!(
+        s.market.try_claim(&alice),
+        Err(Ok(err(Error::Overflow)))
+    );
+    assert!(!s.market.has_claimed(&alice));
+    assert_eq!(s.token.balance(&s.market.address), big + big);
+    assert_eq!(s.token.balance(&bob), 0);
+}
+
+#[test]
+fn pool_addition_overflow_is_rejected() {
+    let env = Env::default();
+    let s = setup(&env);
+
+    let big = i128::MAX / 2;
+    let alice = staker(&env, &s, YES, big);
+
+    // A second stake on the same side would push the pool past i128::MAX.
+    let bob = Address::generate(&env);
+    s.token_admin.mint(&bob, &big);
+    assert_eq!(
+        s.market.try_stake(&bob, &YES, &big),
+        Err(Ok(err(Error::Overflow)))
+    );
+
+    assert_eq!(s.market.get_pool(&YES), big);
+    assert_eq!(s.market.get_total_pool(), big);
+    assert_eq!(s.market.get_stake(&alice, &YES), big);
+    assert_eq!(s.token.balance(&bob), big);
+}
+
 // --- events ---
 
 /// Assert that the market's only event from the last call has these topics

@@ -234,6 +234,39 @@ fn second_initialize_cannot_rewrite_payees_or_reset_deposits() {
 }
 
 #[test]
+fn large_shares_and_totals_do_not_overflow() {
+    let env = Env::default();
+    // Two payees with very large share counts: the naive `received * share`
+    // product would overflow i128 even though the final entitlement fits.
+    let big_share = u32::MAX;
+    let f = setup(&env, &[big_share, big_share], 1_000);
+
+    // A deposit large enough that `received * share` exceeds i128::MAX.
+    let amount = i128::MAX / 2;
+    f.contract.deposit(&f.funder, &amount);
+    assert_eq!(f.contract.total_received(), amount);
+
+    let a = f.payees.get_unchecked(0);
+    let b = f.payees.get_unchecked(1);
+    // Equal shares split the deposit evenly without overflowing.
+    assert_eq!(f.contract.releasable(&a), amount / 2);
+    assert_eq!(f.contract.releasable(&b), amount / 2);
+    assert_eq!(f.contract.release(&a), amount / 2);
+    assert_eq!(f.token.client.balance(&a), amount / 2);
+}
+
+#[test]
+#[should_panic]
+fn deposit_overflow_is_rejected() {
+    let env = Env::default();
+    let f = setup(&env, &[1, 1], 1_000);
+
+    f.contract.deposit(&f.funder, &i128::MAX);
+    // A second deposit would overflow `total_received + amount`.
+    f.contract.deposit(&f.funder, &1);
+}
+
+#[test]
 fn storage_ttl_extended_on_state_changes_and_past_default_ttl() {
     let env = Env::default();
     let f = setup(&env, &[50, 50], 1_000);

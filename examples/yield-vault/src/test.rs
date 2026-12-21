@@ -270,6 +270,44 @@ fn test_transfer_from_without_allowance_fails() {
 }
 
 #[test]
+fn test_large_balances_do_not_overflow() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let asset = make_token(&env);
+    let contract_id = env.register(YieldVaultContract, (asset.address.clone(),));
+    let vault = YieldVaultContractClient::new(&env, &contract_id);
+
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+
+    // Large balances whose product (assets * total_shares) exceeds i128::MAX.
+    let large: i128 = 10_000_000_000_000_000_000_000_000_000_000_000_000; // 1e37
+    asset.admin.mint(&alice, &large);
+    asset.admin.mint(&bob, &large);
+
+    // First deposit seeds the vault 1:1.
+    let shares = vault.deposit(&alice, &large);
+    assert_eq!(shares, large);
+    assert_eq!(vault.total_assets(), large);
+    assert_eq!(vault.total_shares(), large);
+
+    // Conversion must not overflow: (large * large) / large == large.
+    assert_eq!(vault.convert_to_shares(&large), large);
+    assert_eq!(vault.convert_to_assets(&large), large);
+
+    // Bob deposits the same amount and receives the same number of shares.
+    let bob_shares = vault.deposit(&bob, &large);
+    assert_eq!(bob_shares, large);
+    assert_eq!(vault.total_shares(), large * 2);
+
+    // Withdrawing everything must not overflow either.
+    let alice_assets = vault.withdraw(&alice, &large);
+    assert_eq!(alice_assets, large);
+    assert_eq!(vault.balance_of(&alice), 0);
+}
+
+#[test]
 fn test_storage_outlives_the_default_ttl() {
     let env = Env::default();
     let ctx = setup(&env);

@@ -302,3 +302,27 @@ fn test_storage_outlives_the_default_ttl() {
         );
     });
 }
+
+#[test]
+#[should_panic(expected = "Error(Contract, #9)")]
+fn test_large_balance_conversion_overflow_is_checked() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let asset = make_token(&env);
+    let contract_id = env.register(YieldVaultContract, (asset.address.clone(),));
+    let vault = YieldVaultContractClient::new(&env, &contract_id);
+
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+
+    // Large balances whose product (assets * total_shares) exceeds i128::MAX.
+    let big: i128 = 1_000_000_000_000_000_000_000; // 1e21
+    asset.admin.mint(&alice, &big);
+    asset.admin.mint(&bob, &big);
+
+    vault.deposit(&alice, &big);
+    assert_eq!(vault.total_shares(), big);
+
+    // (big * big) / big would overflow plain i128 multiplication.
+    vault.deposit(&bob, &big);
+}

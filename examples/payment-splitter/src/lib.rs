@@ -35,6 +35,7 @@ pub enum Error {
     DepositMustBePositive = 6,
     NotAPayee = 7,
     NothingToRelease = 8,
+    ArithmeticOverflow = 9,
 }
 
 
@@ -171,9 +172,12 @@ impl PaymentSplitterContract {
             .instance()
             .get(&DataKey::TotalReceived)
             .unwrap();
+        let new_received = received
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::ArithmeticOverflow));
         env.storage()
             .instance()
-            .set(&DataKey::TotalReceived, &(received + amount));
+            .set(&DataKey::TotalReceived, &new_received);
         extend_instance_ttl(&env);
     }
 
@@ -203,7 +207,7 @@ impl PaymentSplitterContract {
         let share = Self::shares(env.clone(), payee) as i128;
         let total_shares: i128 = Self::total_shares(env.clone()) as i128;
         let received = Self::total_received(env);
-        received * share / total_shares
+        mul_div(&env, received, share, total_shares)
     }
 
     /// What `payee` can withdraw right now — earned minus already released.
@@ -223,16 +227,22 @@ impl PaymentSplitterContract {
         }
 
         let released: i128 = Self::released(env.clone(), payee.clone());
+        let new_released = released
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::ArithmeticOverflow));
         let released_key = DataKey::Released(payee.clone());
         env.storage()
             .persistent()
-            .set(&released_key, &(released + amount));
+            .set(&released_key, &new_released);
         extend_persistent_ttl(&env, &released_key);
 
         let total_released: i128 = Self::total_released(env.clone());
+        let new_total_released = total_released
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::ArithmeticOverflow));
         env.storage()
             .instance()
-            .set(&DataKey::TotalReleased, &(total_released + amount));
+            .set(&DataKey::TotalReleased, &new_total_released);
         extend_instance_ttl(&env);
 
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
@@ -254,8 +264,10 @@ impl PaymentSplitterContract {
     /// Everything ever deposited.
     pub fn total_received(env: Env) -> i128 {
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
-        token::Client::new(&env, &token).balance(&env.current_contract_address())
-            + Self::total_released(env)
+        let balance = token::Client::new(&env, &token).balance(&env.current_contract_address());
+        balance
+            .checked_add(Self::total_released(env))
+            .unwrap_or_else(|| panic_with_error!(&env, Error::ArithmeticOverflow))
     }
 
     /// Everything ever withdrawn by payees.
@@ -272,10 +284,67 @@ impl PaymentSplitterContract {
         let payees = Self::payees(env.clone());
         let mut earned = 0_i128;
         for payee in payees.iter() {
-            earned += Self::earned(env.clone(), payee);
+            earned = earned
+                .checked_add(Self::earned(env.clone(), payee))
+                .unwrap_or_else(|| panic_with_error!(&env, Error::ArithmeticOverflow));
         }
-        Self::total_received(env) - earned
+        Self::total_received(env)
+            .checked_sub(earned)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::ArithmeticOverflow))
     }
+}
+
+/// Computes `a * b / d` with checked arithmetic, avoiding intermediate
+/// overflow when `a * b` exceeds `i128::MAX`.
+fn mul_div(env: &Env, a: i128, b: i128, d: i128) -> i128 {
+    if d == 0 {
+        panic_with_error!(env, Error::ArithmeticOverflow);
+    }
+    if let Some(product) = a.checked_mul(b) {
+        return product / d;
+    }
+    // Fall back to 256-bit arithmetic: split `a` and `b` into high/low 64-bit
+    // halves and compute the 256-bit product, then divide by `d`.
+    let (a_hi, a_lo) = split_i128(a);
+    let (b_hi, b_lo) = split_i128(b);
+
+    // 256-bit product as four 64-bit limbs (little-endian).
+    let p0 = a_lo * b_lo;
+    let p1 = a_lo * b_hi + a_hi * b_lo;
+    let p2 = a_hi * b_hi;
+
+    let mut limbs = [0_u64; 4];
+    limbs[0] = p0 as u64;
+    let carry0 = (p0 >> 64) as u64;
+    let mid = (p1 as u64).wrapping_add(carry0);
+    let carry1 = ((p1 >> 64) as u64) + u64::from(mid < carry0);
+    limbs[1] = mid;
+    let hi = (p2 as u64).wrapping_add(carry1);
+    let carry2 = ((p2 >> 64) as u64) + u64::from(hi < carry1);
+    limbs[2] = hi;
+    limbs[3] = carry2;
+
+    // Divide the 256-bit value by `d` (positive) using long division.
+    let divisor = d as u128;
+    let mut quotient = [0_u64; 4];
+    let mut rem: u128 = 0;
+    for i in (0..4).rev() {
+        let cur = (rem << 64) | limbs[i] as u128;
+        let q = cur / divisor;
+        rem = cur % divisor;
+        quotient[i] = q as u64;
+    }
+
+    // Result must fit in i128.
+    if quotient[2] != 0 || quotient[3] != 0 || quotient[1] > i64::MAX as u64 {
+        panic_with_error!(env, Error::ArithmeticOverflow);
+    }
+    ((quotient[1] as u128) << 64 | quotient[0] as u128) as i128
+}
+
+fn split_i128(x: i128) -> (u64, u64) {
+    let u = x as u128;
+    ((u >> 64) as u64, u as u64)
 }
 
 #[cfg(test)]
