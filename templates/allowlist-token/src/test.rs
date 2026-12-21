@@ -272,6 +272,44 @@ fn mint_to_non_allowed_fails() {
 }
 
 #[test]
+fn mint_overflow_returns_contract_error() {
+    let env = Env::default();
+    let (client, admin, alice, _) = setup(&env);
+
+    client.add_to_allowlist(&admin, &alice);
+    client.mint(&admin, &alice, &i128::MAX);
+    assert_eq!(client.balance(&alice), i128::MAX);
+    assert_eq!(client.total_supply(), i128::MAX);
+
+    // Minting even one more unit would overflow the balance and the supply.
+    assert_eq!(
+        client.try_mint(&admin, &alice, &1),
+        Err(Ok(Error::Overflow))
+    );
+    assert_eq!(client.balance(&alice), i128::MAX);
+    assert_eq!(client.total_supply(), i128::MAX);
+}
+
+#[test]
+fn transfer_overflow_returns_contract_error() {
+    let env = Env::default();
+    let (client, admin, alice, bob) = setup(&env);
+
+    client.add_to_allowlist(&admin, &alice);
+    client.add_to_allowlist(&admin, &bob);
+    client.mint(&admin, &alice, &i128::MAX);
+    client.mint(&admin, &bob, &1);
+
+    // Bob already holds 1, so receiving i128::MAX would overflow his balance.
+    assert_eq!(
+        client.try_transfer(&alice, &bob, &i128::MAX),
+        Err(Ok(Error::Overflow))
+    );
+    assert_eq!(client.balance(&alice), i128::MAX);
+    assert_eq!(client.balance(&bob), 1);
+}
+
+#[test]
 #[should_panic]
 fn burn_blocked_account_fails() {
     let env = Env::default();

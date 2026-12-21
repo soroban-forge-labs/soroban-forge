@@ -302,6 +302,30 @@ fn refund_works_after_default_ttl_without_backer_authorization() {
 }
 
 #[test]
+fn pledge_overflow_panics() {
+    let env = Env::default();
+    let s = setup(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    s.token_admin.mint(&alice, &i128::MAX);
+    s.token_admin.mint(&bob, &1);
+
+    s.campaign.pledge(&alice, &i128::MAX);
+    assert_eq!(s.campaign.get_pledge(&alice), i128::MAX);
+    assert_eq!(s.campaign.get_total_pledged(), i128::MAX);
+
+    // Adding to an existing pledge must not wrap around.
+    assert!(s.campaign.try_pledge(&alice, &1).is_err());
+    assert_eq!(s.campaign.get_pledge(&alice), i128::MAX);
+    assert_eq!(s.campaign.get_total_pledged(), i128::MAX);
+
+    // Adding to the running total must not wrap around either.
+    assert!(s.campaign.try_pledge(&bob, &1).is_err());
+    assert_eq!(s.campaign.get_pledge(&bob), 0);
+    assert_eq!(s.campaign.get_total_pledged(), i128::MAX);
+}
+
+#[test]
 fn pledge_claim_refund_publish_contractevents() {
     // Successful campaign: pledge then claim.
     let env = Env::default();

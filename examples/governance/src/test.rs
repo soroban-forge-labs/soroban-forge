@@ -274,6 +274,40 @@ fn zero_voting_period_is_rejected() {
 }
 
 #[test]
+#[should_panic]
+fn excessive_voting_period_is_rejected() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let client = GovernanceContractClient::new(&env, &env.register(GovernanceContract, (Address::generate(&env), 3, MAX_VOTING_PERIOD + 1)));
+}
+
+#[test]
+fn voting_period_at_upper_bound_is_accepted() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let client = GovernanceContractClient::new(&env, &env.register(GovernanceContract, (Address::generate(&env), 3, MAX_VOTING_PERIOD)));
+    assert_eq!(client.get_voting_period(), MAX_VOTING_PERIOD);
+}
+
+#[test]
+fn create_proposal_near_ledger_max_does_not_overflow() {
+    let (dao, m) = setup(1);
+    // Push the ledger close to u32::MAX so `created_ledger + voting_period`
+    // would overflow if the addition were unchecked.
+    dao.env
+        .ledger()
+        .with_mut(|li| li.sequence_number = u32::MAX - 50);
+
+    let result = dao.client.try_create_proposal(
+        &m[0],
+        &dao.target_id,
+        &Symbol::new(&dao.env, "record"),
+        &vec![&dao.env, 42_u32.into_val(&dao.env)],
+    );
+    assert_eq!(result.unwrap_err().unwrap(), Error::LedgerOverflow);
+}
+
+#[test]
 fn instance_storage_outlives_the_default_ttl() {
     let (dao, _) = setup(0);
 

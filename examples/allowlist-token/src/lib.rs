@@ -343,10 +343,10 @@ impl AllowlistToken {
         }
         check_amount(&env, amount);
         check_allowed(&env, &to);
-        receive_balance(&env, &to, amount);
         let supply = get_total_supply(&env)
             .checked_add(amount)
             .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
+        receive_balance(&env, &to, amount);
         set_total_supply(&env, supply);
         extend_instance_ttl(&env);
         Mint { to, amount }.publish(&env);
@@ -388,8 +388,16 @@ impl AllowlistToken {
         check_amount(&env, amount);
         check_allowed(&env, &from);
         check_allowed(&env, &to);
-        spend_balance(&env, &from, amount);
-        receive_balance(&env, &to, amount);
+        let from_bal = get_balance(&env, &from);
+        if from_bal < amount {
+            panic_with_error!(&env, Error::InsufficientBalance);
+        }
+        let to_bal = get_balance(&env, &to);
+        let new_to_bal = to_bal
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
+        set_balance(&env, &from, from_bal - amount);
+        set_balance(&env, &to, new_to_bal);
         extend_instance_ttl(&env);
         Transfer {
             from,
@@ -409,9 +417,17 @@ impl AllowlistToken {
         if allowance < amount {
             panic_with_error!(&env, Error::InsufficientAllowance);
         }
+        let from_bal = get_balance(&env, &from);
+        if from_bal < amount {
+            panic_with_error!(&env, Error::InsufficientBalance);
+        }
+        let to_bal = get_balance(&env, &to);
+        let new_to_bal = to_bal
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
         set_allowance(&env, &from, &spender, allowance - amount, 0);
-        spend_balance(&env, &from, amount);
-        receive_balance(&env, &to, amount);
+        set_balance(&env, &from, from_bal - amount);
+        set_balance(&env, &to, new_to_bal);
         extend_instance_ttl(&env);
         Transfer {
             from,
@@ -426,10 +442,14 @@ impl AllowlistToken {
         from.require_auth();
         check_amount(&env, amount);
         check_allowed(&env, &from);
-        spend_balance(&env, &from, amount);
+        let from_bal = get_balance(&env, &from);
+        if from_bal < amount {
+            panic_with_error!(&env, Error::InsufficientBalance);
+        }
         let supply = get_total_supply(&env)
             .checked_sub(amount)
             .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
+        set_balance(&env, &from, from_bal - amount);
         set_total_supply(&env, supply);
         extend_instance_ttl(&env);
         Burn { from, amount }.publish(&env);
@@ -444,11 +464,15 @@ impl AllowlistToken {
         if allowance < amount {
             panic_with_error!(&env, Error::InsufficientAllowance);
         }
-        set_allowance(&env, &from, &spender, allowance - amount, 0);
-        spend_balance(&env, &from, amount);
+        let from_bal = get_balance(&env, &from);
+        if from_bal < amount {
+            panic_with_error!(&env, Error::InsufficientBalance);
+        }
         let supply = get_total_supply(&env)
             .checked_sub(amount)
             .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
+        set_allowance(&env, &from, &spender, allowance - amount, 0);
+        set_balance(&env, &from, from_bal - amount);
         set_total_supply(&env, supply);
         extend_instance_ttl(&env);
         Burn { from, amount }.publish(&env);

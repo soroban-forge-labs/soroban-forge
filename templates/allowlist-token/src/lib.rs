@@ -343,10 +343,10 @@ impl AllowlistToken {
         }
         check_amount(&env, amount);
         check_allowed(&env, &to);
-        receive_balance(&env, &to, amount);
         let supply = get_total_supply(&env)
             .checked_add(amount)
             .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
+        receive_balance(&env, &to, amount);
         set_total_supply(&env, supply);
         extend_instance_ttl(&env);
         Mint { to, amount }.publish(&env);

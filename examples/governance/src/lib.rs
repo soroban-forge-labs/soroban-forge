@@ -30,6 +30,7 @@ pub enum Error {
     AlreadyInitialized = 1,
     QuorumMustBePositive = 2,
     VotingPeriodMustBePositive = 3,
+    VotingPeriodTooLarge = 15,
     AlreadyAMember = 4,
     NotAMember = 5,
     OnlyMembersCanCreateProposals = 6,
@@ -48,6 +49,10 @@ pub enum Error {
 
 /// Votes counted for each eligible voter.
 pub const VOTE_WEIGHT: i128 = 1;
+
+/// Upper bound on the voting period, in ledgers. Keeps
+/// `created_ledger + voting_period` from overflowing `u32`.
+pub const MAX_VOTING_PERIOD: u32 = 1_000_000;
 
 pub const DAY_IN_LEDGERS: u32 = 17_280;
 pub const PERSISTENT_TTL: u32 = 30 * DAY_IN_LEDGERS;
@@ -145,6 +150,9 @@ impl GovernanceContract {
         }
         if voting_period == 0 {
             panic_with_error!(&env, Error::VotingPeriodMustBePositive);
+        }
+        if voting_period > MAX_VOTING_PERIOD {
+            panic_with_error!(&env, Error::VotingPeriodTooLarge);
         }
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Quorum, &quorum);
@@ -285,7 +293,9 @@ impl GovernanceContract {
             .get(&DataKey::VotingPeriod)
             .unwrap_or(1000);
         let created_ledger = env.ledger().sequence();
-        let deadline = created_ledger + voting_period;
+        let deadline = created_ledger
+            .checked_add(voting_period)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::VotingPeriodTooLarge));
 
         let proposal = Proposal {
             id,
