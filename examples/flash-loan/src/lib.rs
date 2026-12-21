@@ -27,8 +27,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contractclient, contracterror, contractimpl, contracttype, panic_with_error, symbol_short,
-    token, Address, Env,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
+    panic_with_error, symbol_short, token, Address, Env,
 };
 
 /// Fee ceiling in basis points (10%), enforced at construction.
@@ -90,6 +90,37 @@ pub enum DataKey {
     Shares(Address),
     /// The address an admin handover has been proposed to, if any.
     PendingAdmin,
+}
+
+/// Emitted when liquidity is added. Topics: ("deposit", from); data: (amount, shares).
+#[contractevent(topics = ["deposit"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Deposited {
+    #[topic]
+    pub from: Address,
+    pub amount: i128,
+    pub shares: i128,
+}
+
+/// Emitted when liquidity is removed. Topics: ("withdraw", to); data: (amount, shares).
+/// `amount` is the tokens actually sent, `shares` the LP shares redeemed.
+#[contractevent(topics = ["withdraw"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Withdrawn {
+    #[topic]
+    pub to: Address,
+    pub amount: i128,
+    pub shares: i128,
+}
+
+/// Emitted when a loan is repaid. Topics: ("loan", receiver); data: (amount, fee).
+#[contractevent(topics = ["loan"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LoanRepaid {
+    #[topic]
+    pub receiver: Address,
+    pub amount: i128,
+    pub fee: i128,
 }
 
 /// The interface a borrower must expose to receive a flash loan.
@@ -166,6 +197,13 @@ impl FlashLoanPool {
         let existing = Self::read_shares(&env, &from);
         Self::write_shares(&env, &from, existing + shares);
         extend_instance_ttl(&env);
+
+        Deposited {
+            from,
+            amount,
+            shares,
+        }
+        .publish(&env);
     }
 
     /// Remove liquidity from the pool.
@@ -208,6 +246,13 @@ impl FlashLoanPool {
         extend_instance_ttl(&env);
 
         client.transfer(&pool, &to, &tokens);
+
+        Withdrawn {
+            to,
+            amount: tokens,
+            shares: needed,
+        }
+        .publish(&env);
     }
 
     /// Lend `amount` to `receiver` for the duration of this call.
@@ -258,6 +303,13 @@ impl FlashLoanPool {
         if client.balance(&pool) < before + fee {
             panic_with_error!(&env, Error::NotRepaid);
         }
+
+        LoanRepaid {
+            receiver,
+            amount,
+            fee,
+        }
+        .publish(&env);
     }
 
     /// The fee charged on a loan of `amount`.

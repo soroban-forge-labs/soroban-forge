@@ -2,8 +2,10 @@ extern crate std;
 
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
-use soroban_sdk::testutils::{Address as _, Ledger};
-use soroban_sdk::{token::StellarAssetClient, token::TokenClient, vec, Address, Env, IntoVal};
+use soroban_sdk::testutils::{Address as _, Events as _, Ledger};
+use soroban_sdk::{
+    symbol_short, token::StellarAssetClient, token::TokenClient, vec, Address, Env, IntoVal, Val,
+};
 
 /// Amounts in the allowlist, one per generated claimant.
 const AMOUNTS: [i128; 4] = [100, 200, 300, 400];
@@ -365,4 +367,67 @@ fn non_admin_cannot_propose_admin() {
         .try_propose_admin(&intruder);
     assert!(result.is_err(), "only the admin may propose");
     assert_eq!(f.contract.pending_admin(), None);
+}
+
+/// Assert that the contract's only event from the last call has these topics
+/// and data. Events from other contracts, such as the token, are ignored.
+fn assert_own_event(env: &Env, id: &Address, topics: impl IntoVal<Env, Vec<Val>>, data: Val) {
+    let expected = (id.clone(), topics.into_val(env), data);
+    assert_eq!(
+        env.events().all().filter_by_contract(id),
+        vec![env, expected]
+    );
+}
+
+#[test]
+fn airdrop_lifecycle_publishes_events() {
+    let env = Env::default();
+    let f = setup(&env);
+    let id = &f.contract_id;
+
+    f.token.admin.mint(&f.admin, &50);
+    f.contract.fund(&50);
+    assert_own_event(
+        &env,
+        id,
+        (symbol_short!("fund"), f.admin.clone()),
+        50_i128.into_val(&env),
+    );
+
+    let deadline = env.ledger().timestamp() + 1_000;
+    f.contract.set_deadline(&deadline);
+    assert_own_event(
+        &env,
+        id,
+        (symbol_short!("deadline"), f.admin.clone()),
+        deadline.into_val(&env),
+    );
+
+    let claimant = f.claimants[0].clone();
+    f.contract
+        .claim(&claimant, &AMOUNTS[0], &f.tree.proof(&env, 0));
+    assert_own_event(
+        &env,
+        id,
+        (symbol_short!("claim"), claimant),
+        AMOUNTS[0].into_val(&env),
+    );
+
+    let new_root = BytesN::from_array(&env, &[7; 32]);
+    f.contract.set_root(&new_root);
+    assert_own_event(
+        &env,
+        id,
+        (symbol_short!("set_root"), f.admin.clone()),
+        new_root.into_val(&env),
+    );
+
+    env.ledger().with_mut(|li| li.timestamp = deadline);
+    f.contract.sweep();
+    assert_own_event(
+        &env,
+        id,
+        (symbol_short!("sweep"), f.admin.clone()),
+        (TOTAL + 50 - AMOUNTS[0]).into_val(&env),
+    );
 }

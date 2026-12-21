@@ -12,6 +12,22 @@ from the `faucet` template.
 3. **Cooldown** — an address must wait `cooldown_seconds` between
    successive claims; claiming early reverts.
 
+## Events
+
+Each event is a `#[contractevent]` struct, so its schema is part of the contract
+spec that bindings and indexers read.
+The data is a map keyed by field name.
+
+| event                    | topics                                | data                                              |
+|--------------------------|---------------------------------------|---------------------------------------------------|
+| `Funded`                 | `"funded"`, `admin`                   | `amount: i128`                                    |
+| `Claimed`                | `"claimed"`, `to`                     | `amount: i128`                                    |
+| `Withdrawn`              | `"withdrawn"`, `admin`                | `amount: i128`                                    |
+| `ParamsUpdated`          | `"params_updated"`, `admin`           | `amount_per_claim: i128`, `cooldown_seconds: u64` |
+| `AdminProposed`          | `"admin_proposed"`, `admin`           | `new_admin: Address`                              |
+| `AdminTransferred`       | `"admin_transferred"`, `old_admin`    | `new_admin: Address`                              |
+| `AdminProposalCancelled` | `"admin_proposal_cancelled"`, `admin` | `new_admin: Address`                              |
+
 ## Develop
 
 ```sh

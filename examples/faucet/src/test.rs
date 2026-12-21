@@ -4,7 +4,8 @@ use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Events as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::{
-    testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal,
+    map, testutils::Ledger, token::StellarAssetClient, token::TokenClient, vec, Address, Env,
+    IntoVal, Map, Symbol, Val, Vec,
 };
 
 struct Tok<'a> {
@@ -219,4 +220,64 @@ fn instance_storage_outlives_the_default_ttl() {
 
     let ttl = env.as_contract(&contract.address, || env.storage().instance().get_ttl());
     assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+}
+
+/// Assert that the contract's only event from the last call has these topics
+/// and data. Events from other contracts, such as the token, are ignored.
+fn assert_own_event(env: &Env, id: &Address, topics: impl IntoVal<Env, Vec<Val>>, data: Val) {
+    let expected = (id.clone(), topics.into_val(env), data);
+    assert_eq!(
+        env.events().all().filter_by_contract(id),
+        vec![env, expected]
+    );
+}
+
+#[test]
+fn fund_claim_withdraw_and_set_params_publish_events() {
+    let env = Env::default();
+    let (contract, token, admin, _start_ts) = setup(&env);
+    let id = contract.address.clone();
+    let user = Address::generate(&env);
+    let amount_data = |amount: i128| -> Val {
+        let data: Map<Symbol, i128> = map![&env, (Symbol::new(&env, "amount"), amount)];
+        data.into_val(&env)
+    };
+
+    token.admin.mint(&admin, &500);
+    contract.fund(&500);
+    assert_own_event(
+        &env,
+        &id,
+        (Symbol::new(&env, "funded"), admin.clone()),
+        amount_data(500),
+    );
+
+    contract.claim(&user);
+    assert_own_event(
+        &env,
+        &id,
+        (Symbol::new(&env, "claimed"), user),
+        amount_data(100),
+    );
+
+    contract.withdraw(&400);
+    assert_own_event(
+        &env,
+        &id,
+        (Symbol::new(&env, "withdrawn"), admin.clone()),
+        amount_data(400),
+    );
+
+    contract.set_params(&50, &60);
+    let params: Map<Symbol, Val> = map![
+        &env,
+        (Symbol::new(&env, "amount_per_claim"), 50_i128.into_val(&env)),
+        (Symbol::new(&env, "cooldown_seconds"), 60_u64.into_val(&env))
+    ];
+    assert_own_event(
+        &env,
+        &id,
+        (Symbol::new(&env, "params_updated"), admin),
+        params.into_val(&env),
+    );
 }
