@@ -687,12 +687,34 @@ pub fn is_account_funded(public_key: &str, timeout: Option<Duration>) -> Result<
     }
 }
 
+/// A friendbot funding that `deploy` performed for the source account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Funding {
+    /// Balance friendbot reported, or `None` when its response had none.
+    pub balance_xlm: Option<String>,
+}
+
+/// The native balance in a friendbot response body, if it reports one.
+fn parse_friendbot_balance(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    v.get("balances")?
+        .as_array()?
+        .iter()
+        .find(|item| item.get("asset_type").and_then(|t| t.as_str()) == Some("native"))?
+        .get("balance")?
+        .as_str()
+        .map(String::from)
+}
+
 /// Fund `public_key` on testnet via friendbot.
+///
+/// Returns the balance friendbot reported, or `None` when the account was
+/// funded but the response carries no readable balance.
 pub fn fund_via_friendbot(
     public_key: &str,
     network_passphrase: Option<&str>,
     timeout: Option<Duration>,
-) -> Result<String> {
+) -> Result<Option<String>> {
     if let Some(passphrase) = network_passphrase {
         if passphrase.contains("Public Global Stellar Network") {
             return Err(ForgeError::InvalidArgument(
@@ -714,40 +736,24 @@ pub fn fund_via_friendbot(
         .into_string()
         .map_err(|e| ForgeError::io("reading friendbot response")(e))?;
 
-    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
-        if let Some(balance) = v
-            .get("balances")
-            .and_then(|b| b.as_array())
-            .and_then(|arr| {
-                arr.iter().find_map(|item| {
-                    if item.get("asset_type").and_then(|t| t.as_str()) == Some("native") {
-                        item.get("balance").and_then(|b| b.as_str())
-                    } else {
-                        None
-                    }
-                })
-            })
-        {
-            return Ok(balance.to_string());
-        }
-    }
-
-    Ok("10000".to_string())
+    Ok(parse_friendbot_balance(&body))
 }
 
 /// Ensure `source` is funded on testnet, prompting or using `--fund`.
+///
+/// Returns the funding performed, or `None` when none was needed.
 pub fn ensure_source_funded(
     source: &str,
     network: &NetworkArgs,
     auto_fund: bool,
     ctx: &ForgeContext,
-) -> Result<()> {
+) -> Result<Option<Funding>> {
     if !network.is_testnet() || ctx.offline {
-        return Ok(());
+        return Ok(None);
     }
 
     let Some(pubkey) = resolve_source_public_key(source) else {
-        return Ok(());
+        return Ok(None);
     };
 
     use std::io::IsTerminal;
@@ -773,29 +779,29 @@ pub fn ensure_source_funded_with<F, G>(
     is_interactive: bool,
     mut is_funded_fn: F,
     mut fund_fn: G,
-) -> Result<()>
+) -> Result<Option<Funding>>
 where
     F: FnMut(&str) -> Result<bool>,
-    G: FnMut(&str) -> Result<String>,
+    G: FnMut(&str) -> Result<Option<String>>,
 {
     if !network.is_testnet() {
-        return Ok(());
+        return Ok(None);
     }
 
     let funded = is_funded_fn(pubkey)?;
     if funded {
-        return Ok(());
+        return Ok(None);
     }
 
     if auto_fund {
-        let balance = fund_fn(pubkey)?;
-        log::info!("funded `{source}` ({pubkey}) via friendbot: {balance} XLM");
-        Ok(())
+        let balance_xlm = fund_fn(pubkey)?;
+        log::info!("{}", funding_message(source, pubkey, balance_xlm.as_deref()));
+        Ok(Some(Funding { balance_xlm }))
     } else if is_interactive {
         if confirm(&format!("source account `{source}` ({pubkey}) is not funded on testnet. Fund it via friendbot?")) {
-            let balance = fund_fn(pubkey)?;
-            log::info!("funded `{source}` ({pubkey}) via friendbot: {balance} XLM");
-            Ok(())
+            let balance_xlm = fund_fn(pubkey)?;
+            log::info!("{}", funding_message(source, pubkey, balance_xlm.as_deref()));
+            Ok(Some(Funding { balance_xlm }))
         } else {
             Err(ForgeError::InvalidArgument(format!(
                 "aborted: source account `{source}` is unfunded on testnet"
@@ -805,6 +811,21 @@ where
         Err(ForgeError::InvalidArgument(format!(
             "source account `{source}` ({pubkey}) is not funded on testnet; pass --fund to fund it via friendbot before deploying"
         )))
+    }
+}
+
+fn funding_message(source: &str, pubkey: &str, balance_xlm: Option<&str>) -> String {
+    match balance_xlm {
+        Some(balance) => format!("funded `{source}` ({pubkey}) via friendbot: {balance} XLM"),
+        None => format!("funded `{source}` ({pubkey}) via friendbot: balance unknown"),
+    }
+}
+
+/// Add a `funding` object to a `--json` report when `deploy` funded the
+/// source account. `balance_xlm` is `null` when the balance is unknown.
+fn add_funding(report: &mut serde_json::Value, funding: Option<&Funding>) {
+    if let Some(funding) = funding {
+        report["funding"] = serde_json::json!({ "balance_xlm": funding.balance_xlm });
     }
 }
 
@@ -1091,9 +1112,11 @@ impl ForgePlugin for DeployPlugin {
             ctx.config.as_ref().map(|config| &config.network),
         );
 
-        if !dry_run && !ctx.offline && network.is_testnet() {
-            ensure_source_funded(&source, &network, auto_fund, ctx)?;
-        }
+        let funding = if !dry_run && !ctx.offline && network.is_testnet() {
+            ensure_source_funded(&source, &network, auto_fund, ctx)?
+        } else {
+            None
+        };
 
         if dry_run {
             let wasm_path = build_if_needed(&dir, wasm_override.as_deref())?;
@@ -1126,11 +1149,12 @@ impl ForgePlugin for DeployPlugin {
                 ctx.verbose > 0,
             )?;
             if ctx.json {
-                let report = serde_json::json!({
+                let mut report = serde_json::json!({
                     "contract_id": contract_id,
                     "network": network.label(),
                     "upgraded": true,
                 });
+                add_funding(&mut report, funding.as_ref());
                 println!("{}", serde_json::to_string_pretty(&report).unwrap());
             } else if !ctx.quiet {
                 println!("upgraded contract {contract_id} on {}", network.label());
@@ -1160,10 +1184,11 @@ impl ForgePlugin for DeployPlugin {
         }
 
         if ctx.json {
-            let report = serde_json::json!({
+            let mut report = serde_json::json!({
                 "contract_id": contract_id,
                 "network": network.label(),
             });
+            add_funding(&mut report, funding.as_ref());
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
         } else if !ctx.quiet {
             println!("deployed to {}", network.label());
@@ -1487,7 +1512,7 @@ mod tests {
             |_| Ok(true), // already funded
             |_| {
                 funded_called = true;
-                Ok("10000".into())
+                Ok(Some("10000".into()))
             },
         );
         assert!(res.is_ok());
@@ -1507,11 +1532,56 @@ mod tests {
             |_| Ok(false), // unfunded
             |_| {
                 funded_called = true;
-                Ok("10000".into())
+                Ok(Some("10000".into()))
             },
         );
         assert!(res.is_ok());
         assert!(funded_called);
+    }
+
+    #[test]
+    fn unparseable_friendbot_response_reports_an_unknown_balance() {
+        let network = NetworkArgs::resolve(Some("testnet".into()), None, None);
+        for body in ["<html>not json</html>", "{}", r#"{"balances":[]}"#] {
+            let funding = ensure_source_funded_with(
+                "alice",
+                "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H",
+                &network,
+                true,
+                false,
+                |_| Ok(false),
+                |_| Ok(parse_friendbot_balance(body)),
+            )
+            .unwrap();
+            assert_eq!(funding, Some(Funding { balance_xlm: None }), "{body}");
+
+            let message = funding_message("alice", "GABC", None);
+            assert!(message.contains("balance unknown"), "{message}");
+            assert!(!message.contains("10000"), "{message}");
+
+            let mut report = serde_json::json!({ "contract_id": "C" });
+            add_funding(&mut report, funding.as_ref());
+            assert_eq!(
+                report,
+                serde_json::json!({ "contract_id": "C", "funding": { "balance_xlm": null } })
+            );
+        }
+    }
+
+    #[test]
+    fn parsed_friendbot_balance_is_reported() {
+        let body = r#"{"balances":[{"asset_type":"credit_alphanum4","balance":"1.0"},{"asset_type":"native","balance":"9999.5"}]}"#;
+        let balance_xlm = parse_friendbot_balance(body);
+        assert_eq!(balance_xlm.as_deref(), Some("9999.5"));
+
+        let mut report = serde_json::json!({});
+        add_funding(&mut report, Some(&Funding { balance_xlm }));
+        assert_eq!(report["funding"]["balance_xlm"], "9999.5");
+
+        // No funding took place, so the report says nothing about it.
+        let mut report = serde_json::json!({ "contract_id": "C" });
+        add_funding(&mut report, None);
+        assert_eq!(report, serde_json::json!({ "contract_id": "C" }));
     }
 
     #[test]
@@ -1527,7 +1597,7 @@ mod tests {
             |_| Ok(false), // unfunded
             |_| {
                 funded_called = true;
-                Ok("10000".into())
+                Ok(Some("10000".into()))
             },
         );
         assert!(res.is_err());
@@ -1550,7 +1620,7 @@ mod tests {
                 checked = true;
                 Ok(false)
             },
-            |_| Ok("10000".into()),
+            |_| Ok(Some("10000".into())),
         );
         assert!(res.is_ok());
         assert!(!checked);
