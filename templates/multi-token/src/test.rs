@@ -323,3 +323,52 @@ fn single_and_batch_ops_publish_contractevents() {
     );
     assert_eq!(env.events().all(), vec![&env, expected]);
 }
+
+#[test]
+fn admin_transfer_events_are_published() {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{symbol_short, IntoVal};
+    let env = Env::default();
+    let (client, admin) = setup(&env);
+    let id = client.address.clone();
+    let new_admin = Address::generate(&env);
+
+    client.propose_admin(&new_admin);
+    let expected = (
+        id.clone(),
+        (symbol_short!("propadmin"), admin.clone()).into_val(&env),
+        new_admin.clone().into_val(&env),
+    );
+    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(client.pending_admin(), Some(new_admin.clone()));
+    assert_eq!(client.admin(), admin);
+
+    client.accept_admin();
+    let expected = (
+        id.clone(),
+        (symbol_short!("accadmin"), new_admin.clone()).into_val(&env),
+        admin.clone().into_val(&env),
+    );
+    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(client.admin(), new_admin);
+    assert_eq!(client.pending_admin(), None);
+
+    let third_admin = Address::generate(&env);
+    client.propose_admin(&third_admin);
+    let expected = (
+        id.clone(),
+        (symbol_short!("propadmin"), new_admin.clone()).into_val(&env),
+        third_admin.clone().into_val(&env),
+    );
+    assert_eq!(env.events().all(), vec![&env, expected]);
+
+    client.cancel_admin_proposal();
+    let expected = (
+        id,
+        (symbol_short!("canadmin"), new_admin.clone()).into_val(&env),
+        third_admin.into_val(&env),
+    );
+    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(client.pending_admin(), None);
+    assert_eq!(client.admin(), new_admin);
+}

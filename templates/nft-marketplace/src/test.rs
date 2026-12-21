@@ -291,10 +291,21 @@ fn test_admin_updates() {
 
     ctx.marketplace.set_fee_bps(&300);
     assert_eq!(ctx.marketplace.fee_bps(), 300);
+    let expected = (
+        ctx.marketplace_id.clone(),
+        (symbol_short!("fee"),).into_val(&env),
+        (250_u32, 300_u32).into_val(&env),
+    );
+    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
 
     ctx.marketplace.set_treasury(&new_treasury);
     assert_eq!(ctx.marketplace.treasury(), new_treasury);
-
+    let expected = (
+        ctx.marketplace_id.clone(),
+        (symbol_short!("treasury"),).into_val(&env),
+        (ctx.treasury.clone(), new_treasury.clone()).into_val(&env),
+    );
+    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
 }
 
 #[test]
@@ -305,12 +316,22 @@ fn test_admin_handover_two_step() {
     let new_admin = Address::generate(&env);
 
     ctx.marketplace.propose_admin(&new_admin);
-    assert_eq!(env.events().all().events().len(), 1);
+    let expected = (
+        ctx.marketplace_id.clone(),
+        (symbol_short!("admin"), symbol_short!("propose")).into_val(&env),
+        (old_admin.clone(), new_admin.clone()).into_val(&env),
+    );
+    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
     assert_eq!(ctx.marketplace.pending_admin(), Some(new_admin.clone()));
     assert_eq!(ctx.marketplace.admin(), old_admin);
 
     ctx.marketplace.accept_admin();
-    assert_eq!(env.events().all().events().len(), 1);
+    let expected = (
+        ctx.marketplace_id.clone(),
+        (symbol_short!("admin"), symbol_short!("accept")).into_val(&env),
+        (old_admin.clone(), new_admin.clone()).into_val(&env),
+    );
+    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
     assert_eq!(ctx.marketplace.admin(), new_admin);
     assert_eq!(ctx.marketplace.pending_admin(), None);
 }
@@ -577,6 +598,138 @@ fn test_list_buy_cancel_publish_contractevents() {
         ctx.marketplace_id.clone(),
         (symbol_short!("cancel"), ctx.seller.clone()).into_val(&env),
         (ctx.nft_id.clone(), 2_u32).into_val(&env),
+    );
+    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+}
+
+#[test]
+fn test_list_event_topics_and_data() {
+    let env = Env::default();
+    let ctx = setup(&env, 250);
+    ctx.nft.mint(
+        &ctx.seller,
+        &5,
+        &String::from_str(&env, "https://example.com/5"),
+    );
+
+    ctx.marketplace
+        .list(&ctx.seller, &ctx.nft_id, &5, &ctx.payment.address, &2_500);
+
+    let expected = (
+        ctx.marketplace_id.clone(),
+        (symbol_short!("list"), ctx.seller.clone()).into_val(&env),
+        (ctx.nft_id.clone(), 5_u32, 2_500_i128).into_val(&env),
+    );
+    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+}
+
+#[test]
+fn test_buy_event_topics_and_data() {
+    let env = Env::default();
+    let ctx = setup(&env, 250);
+    ctx.nft.mint(
+        &ctx.seller,
+        &6,
+        &String::from_str(&env, "https://example.com/6"),
+    );
+    ctx.marketplace
+        .list(&ctx.seller, &ctx.nft_id, &6, &ctx.payment.address, &1_500);
+    ctx.payment.admin.mint(&ctx.buyer, &1_500);
+
+    ctx.marketplace.buy(&ctx.buyer, &ctx.nft_id, &6);
+
+    let expected = (
+        ctx.marketplace_id.clone(),
+        (symbol_short!("buy"), ctx.buyer.clone()).into_val(&env),
+        (ctx.nft_id.clone(), 6_u32, 1_500_i128).into_val(&env),
+    );
+    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+}
+
+#[test]
+fn test_cancel_event_topics_and_data() {
+    let env = Env::default();
+    let ctx = setup(&env, 250);
+    ctx.nft.mint(
+        &ctx.seller,
+        &8,
+        &String::from_str(&env, "https://example.com/8"),
+    );
+    ctx.marketplace
+        .list(&ctx.seller, &ctx.nft_id, &8, &ctx.payment.address, &1_000);
+
+    ctx.marketplace.cancel(&ctx.seller, &ctx.nft_id, &8);
+
+    let expected = (
+        ctx.marketplace_id.clone(),
+        (symbol_short!("cancel"), ctx.seller.clone()).into_val(&env),
+        (ctx.nft_id.clone(), 8_u32).into_val(&env),
+    );
+    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+}
+
+#[test]
+fn test_set_fee_bps_event_topics_and_data() {
+    let env = Env::default();
+    let ctx = setup(&env, 250);
+
+    ctx.marketplace.set_fee_bps(&750);
+
+    let expected = (
+        ctx.marketplace_id.clone(),
+        (symbol_short!("fee"),).into_val(&env),
+        (250_u32, 750_u32).into_val(&env),
+    );
+    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+}
+
+#[test]
+fn test_set_treasury_event_topics_and_data() {
+    let env = Env::default();
+    let ctx = setup(&env, 250);
+    let new_treasury = Address::generate(&env);
+
+    ctx.marketplace.set_treasury(&new_treasury);
+
+    let expected = (
+        ctx.marketplace_id.clone(),
+        (symbol_short!("treasury"),).into_val(&env),
+        (ctx.treasury.clone(), new_treasury.clone()).into_val(&env),
+    );
+    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+}
+
+#[test]
+fn test_propose_admin_event_topics_and_data() {
+    let env = Env::default();
+    let ctx = setup(&env, 250);
+    let old_admin = ctx.marketplace.admin();
+    let new_admin = Address::generate(&env);
+
+    ctx.marketplace.propose_admin(&new_admin);
+
+    let expected = (
+        ctx.marketplace_id.clone(),
+        (symbol_short!("admin"), symbol_short!("propose")).into_val(&env),
+        (old_admin, new_admin).into_val(&env),
+    );
+    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+}
+
+#[test]
+fn test_accept_admin_event_topics_and_data() {
+    let env = Env::default();
+    let ctx = setup(&env, 250);
+    let old_admin = ctx.marketplace.admin();
+    let new_admin = Address::generate(&env);
+    ctx.marketplace.propose_admin(&new_admin);
+
+    ctx.marketplace.accept_admin();
+
+    let expected = (
+        ctx.marketplace_id.clone(),
+        (symbol_short!("admin"), symbol_short!("accept")).into_val(&env),
+        (old_admin, new_admin).into_val(&env),
     );
     assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
 }
