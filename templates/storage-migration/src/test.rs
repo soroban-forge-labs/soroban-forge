@@ -156,8 +156,17 @@ fn test_default_values_when_no_state() {
     let contract_id = env.register(StorageMigration, ());
     let client = StorageMigrationClient::new(&env, &contract_id);
 
-    // Query without initialization
-    // Should return defaults due to unwrap_or() in the implementation
+    // Reads before `init` fail with NotInitialized and write nothing...
+    assert_eq!(client.try_get_counter(), Err(Ok(soroban_sdk::Error::from_contract_error(Error::NotInitialized as u32))));
+    assert_eq!(client.try_get_name(), Err(Ok(soroban_sdk::Error::from_contract_error(Error::NotInitialized as u32))));
+
+    // ...so a later `init` still succeeds.
+    env.mock_all_auths();
+    client.init(
+        &Address::generate(&env),
+        &0u32,
+        &String::from_str(&env, "unknown"),
+    );
     assert_eq!(client.get_counter(), 0);
     assert_eq!(client.get_name(), String::from_str(&env, "unknown"));
 }
