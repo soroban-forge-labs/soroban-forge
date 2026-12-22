@@ -2,7 +2,8 @@ use super::*;
 use soroban_sdk::testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::testutils::Events as _;
 use soroban_sdk::{
-    symbol_short, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal, InvokeError,
+    symbol_short, token::StellarAssetClient, token::TokenClient, vec, Address, Env, IntoVal,
+    InvokeError, Val, Vec,
 };
 
 const FEE_BPS: u32 = 30; // 0.30%
@@ -717,4 +718,48 @@ fn reading_a_missing_share_entry_creates_and_extends_nothing() {
             .persistent()
             .has(&DataKey::Shares(stranger.clone())));
     });
+}
+
+/// Assert that the contract's only event from the last call has these topics
+/// and data. Events from other contracts, such as the token, are ignored.
+fn assert_own_event(env: &Env, id: &Address, topics: impl IntoVal<Env, Vec<Val>>, data: Val) {
+    let expected = (id.clone(), topics.into_val(env), data);
+    assert_eq!(
+        env.events().all().filter_by_contract(id),
+        vec![env, expected]
+    );
+}
+
+#[test]
+fn deposit_withdraw_and_flash_loan_publish_events() {
+    let env = Env::default();
+    let fx = setup(&env);
+    let lp = Address::generate(&env);
+    StellarAssetClient::new(&env, &fx.token_id).mint(&lp, &1_000);
+
+    // No fees have accrued yet, so shares are priced 1:1.
+    fx.pool.deposit(&lp, &1_000);
+    assert_own_event(
+        &env,
+        &fx.pool_id,
+        (symbol_short!("deposit"), lp.clone()),
+        (1_000_i128, 1_000_i128).into_val(&env),
+    );
+
+    fx.pool.withdraw(&lp, &400);
+    assert_own_event(
+        &env,
+        &fx.pool_id,
+        (symbol_short!("withdraw"), lp),
+        (400_i128, 400_i128).into_val(&env),
+    );
+
+    let borrower = register_borrower(&env, &fx, true);
+    fx.pool.flash_loan(&borrower, &LOAN);
+    assert_own_event(
+        &env,
+        &fx.pool_id,
+        (symbol_short!("loan"), borrower),
+        (LOAN, LOAN_FEE).into_val(&env),
+    );
 }

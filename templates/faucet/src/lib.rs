@@ -117,6 +117,43 @@ pub struct AdminProposalCancelled {
     pub new_admin: Address,
 }
 
+/// `admin` deposited `amount` tokens into the faucet.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Funded {
+    #[topic]
+    pub admin: Address,
+    pub amount: i128,
+}
+
+/// `to` claimed `amount` tokens.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Claimed {
+    #[topic]
+    pub to: Address,
+    pub amount: i128,
+}
+
+/// `admin` withdrew `amount` tokens from the faucet.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Withdrawn {
+    #[topic]
+    pub admin: Address,
+    pub amount: i128,
+}
+
+/// `admin` changed the claim amount and cooldown.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ParamsUpdated {
+    #[topic]
+    pub admin: Address,
+    pub amount_per_claim: i128,
+    pub cooldown_seconds: u64,
+}
+
 #[contract]
 pub struct FaucetContract;
 
@@ -169,6 +206,7 @@ impl FaucetContract {
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
         let client = token::Client::new(&env, &token);
         client.transfer(&admin, &env.current_contract_address(), &amount);
+        Funded { admin, amount }.publish(&env);
     }
 
     /// Step one of a two-step admin handover. Current admin only.
@@ -243,6 +281,7 @@ impl FaucetContract {
         }
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
         token::Client::new(&env, &token).transfer(&env.current_contract_address(), &admin, &amount);
+        Withdrawn { admin, amount }.publish(&env);
     }
 
     pub fn set_params(env: Env, amount_per_claim: i128, cooldown_seconds: u64) {
@@ -258,6 +297,12 @@ impl FaucetContract {
         env.storage()
             .instance()
             .set(&DataKey::CooldownSeconds, &cooldown_seconds);
+        ParamsUpdated {
+            admin,
+            amount_per_claim,
+            cooldown_seconds,
+        }
+        .publish(&env);
     }
 
     /// Cap total successful claims across all addresses to `max_claims` per
@@ -391,6 +436,7 @@ impl FaucetContract {
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
         let client = token::Client::new(&env, &token);
         client.transfer(&env.current_contract_address(), &to, &amount);
+        Claimed { to, amount }.publish(&env);
 
         amount
     }

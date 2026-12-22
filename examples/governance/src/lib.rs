@@ -20,7 +20,8 @@
 //! voted with repeatedly.
 
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, Address, Env, Symbol, Val, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
+    symbol_short, Address, Env, Symbol, Val, Vec,
 };
 
 #[contracterror]
@@ -99,6 +100,54 @@ pub enum DataKey {
     /// Address proposed as the next admin; set by `propose_admin`, cleared by
     /// `accept_admin` / `cancel_admin_proposal`.
     PendingAdmin,
+}
+
+/// Emitted when a voter is registered. Topics: ("mem_add", member); data: member_count.
+#[contractevent(topics = ["mem_add"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MemberAdded {
+    #[topic]
+    pub member: Address,
+    pub member_count: u32,
+}
+
+/// Emitted when a voter is removed. Topics: ("mem_rem", member); data: member_count.
+#[contractevent(topics = ["mem_rem"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MemberRemoved {
+    #[topic]
+    pub member: Address,
+    pub member_count: u32,
+}
+
+/// Emitted when a proposal is opened. Topics: ("propose", proposer, target); data: proposal_id.
+#[contractevent(topics = ["propose"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProposalCreated {
+    #[topic]
+    pub proposer: Address,
+    #[topic]
+    pub target: Address,
+    pub proposal_id: u64,
+}
+
+/// Emitted when a vote is counted. Topics: ("vote", voter); data: (proposal_id, in_favour).
+#[contractevent(topics = ["vote"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VoteCast {
+    #[topic]
+    pub voter: Address,
+    pub proposal_id: u64,
+    pub in_favour: bool,
+}
+
+/// Emitted when a proposal executes. Topics: ("execute", target); data: proposal_id.
+#[contractevent(topics = ["execute"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProposalExecuted {
+    #[topic]
+    pub target: Address,
+    pub proposal_id: u64,
 }
 
 #[contract]
@@ -215,7 +264,7 @@ impl GovernanceContract {
     pub fn add_member(env: Env, member: Address) {
         admin(&env).require_auth();
         extend_instance(&env);
-        let key = DataKey::MemberSince(member);
+        let key = DataKey::MemberSince(member.clone());
         if env.storage().persistent().has(&key) {
             panic_with_error!(&env, Error::AlreadyAMember);
         }
@@ -229,6 +278,11 @@ impl GovernanceContract {
         env.storage()
             .instance()
             .set(&DataKey::MemberCount, &(count + 1));
+        MemberAdded {
+            member,
+            member_count: count + 1,
+        }
+        .publish(&env);
     }
 
     /// Remove `member` (admin only). They can no longer vote; votes they
@@ -236,7 +290,7 @@ impl GovernanceContract {
     pub fn remove_member(env: Env, member: Address) {
         admin(&env).require_auth();
         extend_instance(&env);
-        let key = DataKey::MemberSince(member);
+        let key = DataKey::MemberSince(member.clone());
         if !env.storage().persistent().has(&key) {
             panic_with_error!(&env, Error::NotAMember);
         }
@@ -245,6 +299,11 @@ impl GovernanceContract {
         env.storage()
             .instance()
             .set(&DataKey::MemberCount, &(count - 1));
+        MemberRemoved {
+            member,
+            member_count: count - 1,
+        }
+        .publish(&env);
     }
 
     /// Whether `address` is currently a registered member.
@@ -305,6 +364,12 @@ impl GovernanceContract {
             .persistent()
             .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL);
         env.storage().instance().set(&DataKey::NextId, &(id + 1));
+        ProposalCreated {
+            proposer: proposal.proposer,
+            target: proposal.target,
+            proposal_id: id,
+        }
+        .publish(&env);
         id
     }
 
@@ -355,6 +420,12 @@ impl GovernanceContract {
         env.storage()
             .persistent()
             .extend_ttl(&voted_key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL);
+        VoteCast {
+            voter,
+            proposal_id,
+            in_favour,
+        }
+        .publish(&env);
     }
 
     /// Execute a proposal after its voting period has ended.
@@ -395,6 +466,11 @@ impl GovernanceContract {
             .extend_ttl(&prop_key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL);
 
         env.invoke_contract::<Val>(&proposal.target, &proposal.function_name, proposal.args);
+        ProposalExecuted {
+            target: proposal.target,
+            proposal_id,
+        }
+        .publish(&env);
     }
 
     /// Return the current state of a proposal.

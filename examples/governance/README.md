@@ -52,6 +52,22 @@ with repeatedly. Snapshot balances when the proposal is created (for example
 with a token that records historical balances, or by locking tokens in this
 contract for the voting period).
 
+## Events
+
+Every state change publishes an event, so indexers and frontends can follow the
+contract without re-reading storage.
+
+| event                    | topics                            | data                                  |
+|--------------------------|-----------------------------------|---------------------------------------|
+| `MemberAdded`            | `"mem_add"`, `member`             | `member_count: u32`                   |
+| `MemberRemoved`          | `"mem_rem"`, `member`             | `member_count: u32`                   |
+| `ProposalCreated`        | `"propose"`, `proposer`, `target` | `proposal_id: u64`                    |
+| `VoteCast`               | `"vote"`, `voter`                 | `(proposal_id: u64, in_favour: bool)` |
+| `ProposalExecuted`       | `"execute"`, `target`             | `proposal_id: u64`                    |
+| admin proposed           | `"adm_prop"`, `admin`             | `new_admin: Address`                  |
+| admin accepted           | `"adm_acc"`, `old_admin`          | `new_admin: Address`                  |
+| admin proposal cancelled | `"adm_canc"`, `admin`             | `new_admin: Address`                  |
+
 ## Develop
 
 ```sh

@@ -297,7 +297,7 @@ fn admin_handover_propose_then_accept() {
     let new_admin = Address::generate(&dao.env);
 
     dao.client.propose_admin(&new_admin);
-    assert_eq!(dao.env.events().all().len(), 1);
+    assert_eq!(dao.env.events().all().events().len(), 1);
     assert_eq!(dao.client.get_pending_admin(), Some(new_admin.clone()));
     // Proposing alone does not transfer anything.
     assert_eq!(dao.client.get_admin(), old);
@@ -306,7 +306,7 @@ fn admin_handover_propose_then_accept() {
     assert_eq!(dao.client.get_admin(), new_admin);
     assert_eq!(dao.client.get_pending_admin(), None);
     // Accepting published an event.
-    assert_eq!(dao.env.events().all().len(), 1);
+    assert_eq!(dao.env.events().all().events().len(), 1);
 }
 
 #[test]
@@ -380,4 +380,65 @@ fn only_admin_can_propose_or_cancel() {
     }]);
     assert!(dao.client.try_propose_admin(&new_admin).is_err());
     assert_eq!(dao.client.get_pending_admin(), None);
+}
+
+/// Assert that the contract's only event from the last call has these topics
+/// and data. Events from other contracts, such as the token, are ignored.
+fn assert_own_event(env: &Env, id: &Address, topics: impl IntoVal<Env, Vec<Val>>, data: Val) {
+    let expected = (id.clone(), topics.into_val(env), data);
+    assert_eq!(
+        env.events().all().filter_by_contract(id),
+        vec![env, expected]
+    );
+}
+
+#[test]
+fn member_and_proposal_lifecycle_publishes_events() {
+    let (dao, m) = setup(3);
+    let env = &dao.env;
+    let id = &dao.client.address;
+
+    let member = Address::generate(env);
+    dao.client.add_member(&member);
+    assert_own_event(
+        env,
+        id,
+        (symbol_short!("mem_add"), member.clone()),
+        4_u32.into_val(env),
+    );
+
+    dao.client.remove_member(&member);
+    assert_own_event(
+        env,
+        id,
+        (symbol_short!("mem_rem"), member),
+        3_u32.into_val(env),
+    );
+
+    let pid = create_proposal(&dao, &m[0]);
+    assert_own_event(
+        env,
+        id,
+        (symbol_short!("propose"), m[0].clone(), dao.target_id.clone()),
+        pid.into_val(env),
+    );
+
+    for (voter, in_favour) in [(&m[0], true), (&m[1], true), (&m[2], false)] {
+        dao.client.cast_vote(voter, &pid, &in_favour);
+        assert_own_event(
+            env,
+            id,
+            (symbol_short!("vote"), voter.clone()),
+            (pid, in_favour).into_val(env),
+        );
+    }
+
+    end_voting(env);
+    dao.client.execute_proposal(&pid);
+    assert_own_event(
+        env,
+        id,
+        (symbol_short!("execute"), dao.target_id.clone()),
+        pid.into_val(env),
+    );
 }

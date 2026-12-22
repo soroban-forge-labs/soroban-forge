@@ -55,6 +55,22 @@ and initialize in the same transaction (or move setup into a
 admin, add an explicit admin-authorized transfer function rather than
 re-running `initialize`.
 
+## Events
+
+Every state change publishes an event, so indexers and frontends can follow the
+contract without re-reading storage.
+
+| event                    | topics                   | data                 |
+|--------------------------|--------------------------|----------------------|
+| `Funded`                 | `"fund"`, `admin`        | `amount: i128`       |
+| `RootUpdated`            | `"set_root"`, `admin`    | `root: BytesN<32>`   |
+| `DeadlineUpdated`        | `"deadline"`, `admin`    | `deadline: u64`      |
+| `Claimed`                | `"claim"`, `claimant`    | `amount: i128`       |
+| `Swept`                  | `"sweep"`, `admin`       | `amount: i128`       |
+| admin proposed           | `"adm_prop"`, `admin`    | `new_admin: Address` |
+| admin accepted           | `"adm_acc"`, `old_admin` | `new_admin: Address` |
+| admin proposal cancelled | `"adm_canc"`, `admin`    | `new_admin: Address` |
+
 ## Develop
 
 ```sh

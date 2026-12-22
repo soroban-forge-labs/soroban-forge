@@ -102,6 +102,20 @@ still archive. The tests record lifetimes *before* advancing past the
 network's default TTL, then run a loan, a withdrawal and share reads, so the
 SDK's test-only auto-restoration cannot mask a lapsed entry.
 
+## Events
+
+Every state change publishes an event, so indexers and frontends can follow the
+contract without re-reading storage.
+
+| event                    | topics                   | data                           |
+|--------------------------|--------------------------|--------------------------------|
+| `Deposited`              | `"deposit"`, `from`      | `(amount: i128, shares: i128)` |
+| `Withdrawn`              | `"withdraw"`, `to`       | `(amount: i128, shares: i128)` |
+| `LoanRepaid`             | `"loan"`, `receiver`     | `(amount: i128, fee: i128)`    |
+| admin proposed           | `"adm_prop"`, `admin`    | `new_admin: Address`           |
+| admin accepted           | `"adm_acc"`, `old_admin` | `new_admin: Address`           |
+| admin proposal cancelled | `"adm_canc"`, `admin`    | `new_admin: Address`           |
+
 ## Develop
 
 ```sh

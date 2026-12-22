@@ -21,7 +21,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, token, xdr::ToXdr, Address, Bytes, BytesN, Env, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
+    symbol_short, token, xdr::ToXdr, Address, Bytes, BytesN, Env, Vec,
 };
 
 #[contracterror]
@@ -71,6 +72,51 @@ pub enum DataKey {
     Claimed(Address),
 }
 
+/// Emitted when the admin deposits tokens. Topics: ("fund", admin); data: amount.
+#[contractevent(topics = ["fund"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Funded {
+    #[topic]
+    pub admin: Address,
+    pub amount: i128,
+}
+
+/// Emitted when the merkle root is replaced. Topics: ("set_root", admin); data: root.
+#[contractevent(topics = ["set_root"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RootUpdated {
+    #[topic]
+    pub admin: Address,
+    pub root: BytesN<32>,
+}
+
+/// Emitted when the claim deadline is set. Topics: ("deadline", admin); data: deadline.
+#[contractevent(topics = ["deadline"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeadlineUpdated {
+    #[topic]
+    pub admin: Address,
+    pub deadline: u64,
+}
+
+/// Emitted when a claim is paid out. Topics: ("claim", claimant); data: amount.
+#[contractevent(topics = ["claim"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Claimed {
+    #[topic]
+    pub claimant: Address,
+    pub amount: i128,
+}
+
+/// Emitted when the admin reclaims the remainder. Topics: ("sweep", admin); data: amount.
+#[contractevent(topics = ["sweep"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Swept {
+    #[topic]
+    pub admin: Address,
+    pub amount: i128,
+}
+
 #[contract]
 pub struct MerkleAirdropContract;
 
@@ -100,9 +146,11 @@ impl MerkleAirdropContract {
     /// Set or update the claim deadline timestamp (admin only).
     /// While `env.ledger().timestamp() < deadline`, `sweep` is rejected.
     pub fn set_deadline(env: Env, deadline: u64) {
-        Self::admin(env.clone()).require_auth();
+        let admin = Self::admin(env.clone());
+        admin.require_auth();
         extend_instance(&env);
         env.storage().instance().set(&DataKey::Deadline, &deadline);
+        DeadlineUpdated { admin, deadline }.publish(&env);
     }
 
     /// Deposit `amount` tokens from the admin so claims can be paid out.
@@ -116,13 +164,16 @@ impl MerkleAirdropContract {
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
         let airdrop = env.current_contract_address();
         token::Client::new(&env, &token).transfer(&admin, &airdrop, &amount);
+        Funded { admin, amount }.publish(&env);
     }
 
     /// Replace the merkle root, e.g. for a second airdrop round (admin only).
     pub fn set_root(env: Env, root: BytesN<32>) {
-        Self::admin(env.clone()).require_auth();
+        let admin = Self::admin(env.clone());
+        admin.require_auth();
         extend_instance(&env);
         env.storage().instance().set(&DataKey::Root, &root);
+        RootUpdated { admin, root }.publish(&env);
     }
 
     /// Start an admin handover by naming `new_admin` (current admin only).
@@ -262,6 +313,7 @@ impl MerkleAirdropContract {
             &claimant,
             &amount,
         );
+        Claimed { claimant, amount }.publish(&env);
 
         amount
     }
@@ -286,6 +338,11 @@ impl MerkleAirdropContract {
             panic_with_error!(&env, Error::NothingToSweep);
         }
         client.transfer(&env.current_contract_address(), &admin, &balance);
+        Swept {
+            admin,
+            amount: balance,
+        }
+        .publish(&env);
         balance
     }
 }
