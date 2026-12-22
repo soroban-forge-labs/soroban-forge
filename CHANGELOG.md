@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   the two static topics are now `Symbol`s instead of strings (#776)
 - `amm` and `allowlist-token` templates ship a `Cargo.lock` (#777, #778)
 - `yield-vault` template ships a `Cargo.lock` (#796)
+- `wrapped-asset` template ships a `Cargo.lock` (#795)
 ### Fixed
 
 - `flash-loan` template: the pool now extends its instance TTL on construction
