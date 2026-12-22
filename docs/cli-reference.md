@@ -166,5 +166,5 @@ scaffolding.
   - `--source <name>` — the identity or public key used to sign and pay for deployment.
   - `--network <name>` — target network (`testnet` or `mainnet`, defaults to `testnet`).
   - `--rpc-url <url>` — custom RPC endpoint.
-  - `--fund` — automatically fund an unfunded testnet source account via Friendbot before deploying. In an interactive terminal, omitting `--fund` prompts to fund the account; in non-interactive sessions (CI, scripts), an unfunded testnet account fails cleanly unless `--fund` is provided. Friendbot funding is never attempted on mainnet or under `--offline`.
+  - `--fund` - automatically fund an unfunded testnet or futurenet source account via its Friendbot before deploying (`friendbot.stellar.org` for testnet, `friendbot-futurenet.stellar.org` for futurenet). In an interactive terminal, omitting `--fund` prompts to fund the account; in non-interactive sessions (CI, scripts), an unfunded account fails cleanly unless `--fund` is provided. Friendbot funding is never attempted on mainnet or under `--offline`.
   - `--dry-run` — print the stellar command without submitting the transaction.

@@ -121,19 +121,46 @@ impl NetworkArgs {
             .unwrap_or_else(|| DEFAULT_NETWORK.to_string())
     }
 
-    /// Whether this target is testnet (where friendbot is available).
+    /// Whether this target is a test network where friendbot is available
+    /// (testnet or futurenet).
     pub fn is_testnet(&self) -> bool {
         if let Some(passphrase) = &self.network_passphrase {
             if passphrase.contains("Public Global Stellar Network") {
                 return false;
             }
+            if passphrase.contains("Future Network") {
+                return true;
+            }
         }
         if let Some(network) = &self.network {
-            network == "testnet"
+            matches!(network.as_str(), "testnet" | "futurenet")
         } else if let Some(rpc_url) = &self.rpc_url {
-            rpc_url.contains("testnet")
+            rpc_url.contains("testnet") || rpc_url.contains("futurenet")
         } else {
             true // default network is testnet
+        }
+    }
+
+    /// Network passphrase used to pick friendbot and Horizon hosts, filling
+    /// in the built-in passphrase when a named network was given without one.
+    fn funding_passphrase(&self) -> Option<String> {
+        if let Some(passphrase) = &self.network_passphrase {
+            return Some(passphrase.clone());
+        }
+        match self.network.as_deref() {
+            Some("futurenet") => Some("Test SDF Future Network ; October 2022".to_string()),
+            Some("testnet") => Some("Test SDF Network ; September 2015".to_string()),
+            Some(_) => None,
+            None => {
+                let rpc = self.rpc_url.as_deref().unwrap_or_default().to_ascii_lowercase();
+                if rpc.contains("futurenet") {
+                    Some("Test SDF Future Network ; October 2022".to_string())
+                } else if rpc.is_empty() || rpc.contains("testnet") {
+                    Some("Test SDF Network ; September 2015".to_string())
+                } else {
+                    None
+                }
+            }
         }
     }
 
@@ -676,7 +703,21 @@ fn http_get(
 
 /// Check if `public_key` is already funded on testnet Horizon.
 pub fn is_account_funded(public_key: &str, timeout: Option<Duration>) -> Result<bool> {
-    let url = format!("https://horizon-testnet.stellar.org/accounts/{public_key}");
+    is_account_funded_on(public_key, None, timeout)
+}
+
+/// Check if `public_key` is already funded on the Horizon matching the network
+/// passphrase (futurenet or, by default, testnet).
+pub fn is_account_funded_on(
+    public_key: &str,
+    network_passphrase: Option<&str>,
+    timeout: Option<Duration>,
+) -> Result<bool> {
+    let horizon = match network_passphrase {
+        Some(passphrase) if passphrase.contains("Future Network") => "https://horizon-futurenet.stellar.org",
+        _ => "https://horizon-testnet.stellar.org",
+    };
+    let url = format!("{horizon}/accounts/{public_key}");
     match http_get(&url, timeout) {
         Ok(_) => Ok(true),
         Err(ureq::Error::Status(404, _)) => Ok(false),
@@ -685,6 +726,28 @@ pub fn is_account_funded(public_key: &str, timeout: Option<Duration>) -> Result<
             Err(ForgeError::Other(format!("failed to check account funding status: {e}")))
         }
     }
+}
+
+fn friendbot_host_for(passphrase: &str) -> Option<&'static str> {
+    if passphrase.contains("Public Global Stellar Network") {
+        None
+    } else if passphrase.contains("Future Network") {
+        Some("https://friendbot-futurenet.stellar.org")
+    } else if passphrase.contains("Test SDF Network") {
+        Some("https://friendbot.stellar.org")
+    } else {
+        None
+    }
+}
+
+/// Friendbot endpoint for `public_key` on the network identified by
+/// `network_passphrase`. `None` keeps the historical testnet default.
+pub fn friendbot_url(public_key: &str, network_passphrase: Option<&str>) -> Option<String> {
+    let host = match network_passphrase {
+        Some(passphrase) => friendbot_host_for(passphrase)?,
+        None => "https://friendbot.stellar.org",
+    };
+    Some(format!("{host}/?addr={public_key}"))
 }
 
 /// What friendbot did with a funding request that did not fail.
@@ -728,7 +791,7 @@ fn classify_friendbot_error(error: ureq::Error) -> Result<FundingOutcome> {
     )))
 }
 
-/// Fund `public_key` on testnet via friendbot.
+/// Fund `public_key` on testnet or futurenet via the matching friendbot.
 ///
 /// An account friendbot already funded is [`FundingOutcome::AlreadyFunded`],
 /// not an error.
@@ -740,12 +803,17 @@ pub fn fund_via_friendbot(
     if let Some(passphrase) = network_passphrase {
         if passphrase.contains("Public Global Stellar Network") {
             return Err(ForgeError::InvalidArgument(
-                "friendbot funding is only available on testnet, not mainnet".into(),
+                "friendbot funding is only available on testnet/futurenet, not mainnet".into(),
             ));
         }
     }
 
-    let url = format!("https://friendbot.stellar.org/?addr={public_key}");
+    let Some(url) = friendbot_url(public_key, network_passphrase) else {
+        return Err(ForgeError::InvalidArgument(format!(
+            "no friendbot is known for the network passphrase {network_passphrase:?}; \
+             friendbot funding supports testnet and futurenet only"
+        )));
+    };
     log::debug!("requesting friendbot funding for {public_key}: {url}");
     let response = match http_get(&url, timeout) {
         Ok(response) => response,
@@ -791,6 +859,7 @@ pub fn ensure_source_funded(
 
     use std::io::IsTerminal;
     let is_interactive = !ctx.quiet && !ctx.json && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let passphrase = network.funding_passphrase();
 
     ensure_source_funded_with(
         source,
@@ -798,8 +867,8 @@ pub fn ensure_source_funded(
         network,
         auto_fund,
         is_interactive,
-        |pk| is_account_funded(pk, ctx.timeout()),
-        |pk| fund_via_friendbot(pk, network.network_passphrase.as_deref(), ctx.timeout()),
+        |pk| is_account_funded_on(pk, passphrase.as_deref(), ctx.timeout()),
+        |pk| fund_via_friendbot(pk, passphrase.as_deref(), ctx.timeout()),
     )
 }
 
@@ -826,21 +895,22 @@ where
         return Ok(());
     }
 
+    let network_label = network.label();
     if auto_fund {
         log_funding(source, pubkey, &fund_fn(pubkey)?);
         Ok(())
     } else if is_interactive {
-        if confirm(&format!("source account `{source}` ({pubkey}) is not funded on testnet. Fund it via friendbot?")) {
+        if confirm(&format!("source account `{source}` ({pubkey}) is not funded on {network_label}. Fund it via friendbot?")) {
             log_funding(source, pubkey, &fund_fn(pubkey)?);
             Ok(())
         } else {
             Err(ForgeError::InvalidArgument(format!(
-                "aborted: source account `{source}` is unfunded on testnet"
+                "aborted: source account `{source}` is unfunded on {network_label}"
             )))
         }
     } else {
         Err(ForgeError::InvalidArgument(format!(
-            "source account `{source}` ({pubkey}) is not funded on testnet; pass --fund to fund it via friendbot before deploying"
+            "source account `{source}` ({pubkey}) is not funded on {network_label}; pass --fund to fund it via friendbot before deploying"
         )))
     }
 }
@@ -1053,7 +1123,7 @@ impl ForgePlugin for DeployPlugin {
                 Arg::new("fund")
                     .long("fund")
                     .action(ArgAction::SetTrue)
-                    .help("Automatically fund an unfunded testnet source account via friendbot before deploying"),
+                    .help("Automatically fund an unfunded testnet/futurenet source account via friendbot before deploying"),
             )
             .arg(
                 Arg::new("upgrade")
@@ -1118,6 +1188,7 @@ impl ForgePlugin for DeployPlugin {
                     .into(),
             )
         })?;
+        let source_for_stellar = resolve_source_secret(&source, ctx).unwrap_or_else(|| source.clone());
         let upgrade_contract_id = matches.get_one::<String>("upgrade");
         let constructor_args = parse_constructor_args(
             &matches
@@ -1511,6 +1582,66 @@ mod tests {
             Some("Public Global Stellar Network ; September 2015".into()),
         );
         assert!(!mainnet_passphrase.is_testnet());
+    }
+
+    #[test]
+    fn network_args_identifies_futurenet_as_fundable() {
+        let futurenet = NetworkArgs::resolve(Some("futurenet".into()), None, None);
+        assert!(futurenet.is_testnet());
+
+        let futurenet_passphrase = NetworkArgs::resolve(
+            None,
+            Some("https://rpc-futurenet.stellar.org".into()),
+            Some("Test SDF Future Network ; October 2022".into()),
+        );
+        assert!(futurenet_passphrase.is_testnet());
+
+        let futurenet_rpc = NetworkArgs::resolve(None, Some("https://rpc-futurenet.stellar.org".into()), None);
+        assert!(futurenet_rpc.is_testnet());
+    }
+
+    #[test]
+    fn friendbot_url_is_chosen_per_passphrase() {
+        let testnet = friendbot_url("GABC", Some("Test SDF Network ; September 2015")).unwrap();
+        assert_eq!(testnet, "https://friendbot.stellar.org/?addr=GABC");
+
+        let futurenet = friendbot_url("GABC", Some("Test SDF Future Network ; October 2022")).unwrap();
+        assert_eq!(futurenet, "https://friendbot-futurenet.stellar.org/?addr=GABC");
+
+        // No passphrase keeps the historical testnet default for `--network testnet`.
+        assert_eq!(friendbot_url("GABC", None).unwrap(), "https://friendbot.stellar.org/?addr=GABC");
+
+        assert_eq!(friendbot_url("GABC", Some("Public Global Stellar Network ; September 2015")), None);
+        assert_eq!(friendbot_url("GABC", Some("Standalone Network ; February 2017")), None);
+    }
+
+    #[test]
+    fn named_futurenet_network_selects_the_futurenet_friendbot_passphrase() {
+        let network = NetworkArgs::resolve(Some("futurenet".into()), None, None);
+        let passphrase = network.funding_passphrase().unwrap();
+        assert!(passphrase.contains("Future Network"), "{passphrase}");
+        let url = friendbot_url("GABC", Some(&passphrase)).unwrap();
+        assert!(url.starts_with("https://friendbot-futurenet.stellar.org/"), "{url}");
+    }
+
+    #[test]
+    fn futurenet_deploy_auto_funds_via_friendbot() {
+        let network = NetworkArgs::resolve(Some("futurenet".into()), None, None);
+        let mut funded_called = false;
+        let res = ensure_source_funded_with(
+            "alice",
+            "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H",
+            &network,
+            true,
+            false,
+            |_| Ok(false),
+            |_| {
+                funded_called = true;
+                Ok(FundingOutcome::Funded(Some("10000".into())))
+            },
+        );
+        assert!(res.is_ok());
+        assert!(funded_called);
     }
 
     #[test]
