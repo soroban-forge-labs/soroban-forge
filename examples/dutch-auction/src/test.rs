@@ -3,7 +3,7 @@ extern crate std;
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env};
+use soroban_sdk::{testutils::{Ledger, MockAuth, MockAuthInvoke}, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal};
 
 struct Tok<'a> {
     address: Address,
@@ -153,6 +153,7 @@ fn test_purchase_at_floor_price() {
 
     // State is Settled
     assert_eq!(ctx.contract.get_state(), AuctionState::Settled);
+    assert_eq!(env.auths()[0].0, ctx.buyer);
 }
 
 #[test]
@@ -195,12 +196,25 @@ fn test_cancel_auction() {
     assert_eq!(ctx.contract.get_state(), AuctionState::Open);
     ctx.contract.cancel();
     assert_eq!(ctx.contract.get_state(), AuctionState::Canceled);
+    assert_eq!(env.auths()[0].0, ctx.seller);
 
     // Asset tokens refunded to seller
     assert_eq!(
         ctx.asset_token.client.balance(&ctx.seller),
         ctx.asset_amount
     );
+}
+
+#[test]
+fn auth_is_required_from_the_expected_buyer() {
+    let env = Env::default();
+    let ctx = setup(&env);
+    let stranger = Address::generate(&env);
+    env.mock_auths(&[MockAuth {
+        address: &stranger,
+        invoke: &MockAuthInvoke { contract: &ctx.contract.address, fn_name: "buy", args: (&stranger,).into_val(&env), sub_invokes: &[] },
+    }]);
+    assert!(ctx.contract.try_buy(&ctx.buyer).is_err());
 }
 
 #[test]
