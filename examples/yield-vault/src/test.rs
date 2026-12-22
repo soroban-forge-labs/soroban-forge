@@ -2,10 +2,25 @@
 
 use super::*;
 use soroban_sdk::{
-    testutils::{storage::Instance as _, storage::Persistent as _, Address as _, Ledger},
+    testutils::{
+        storage::Instance as _, storage::Persistent as _, Address as _, Events as _, Ledger,
+    },
     token::{Client as TokenClient, StellarAssetClient},
-    Address, Env,
+    symbol_short, Address, Env, IntoVal, Val, Vec,
 };
+
+fn assert_last_vault_event(
+    env: &Env,
+    contract_id: &Address,
+    topics: Vec<Val>,
+    data: Val,
+) {
+    let events = env.events().all();
+    assert_eq!(
+        events.iter().last().unwrap(),
+        (contract_id.clone(), topics, data)
+    );
+}
 
 struct Tok<'a> {
     client: TokenClient<'a>,
@@ -301,4 +316,72 @@ fn test_storage_outlives_the_default_ttl() {
             shares_ttl
         );
     });
+}
+
+#[test]
+fn test_event_emitting_entrypoints_publish_exact_events() {
+    let env = Env::default();
+    let ctx = setup(&env);
+    let spender = Address::generate(&env);
+
+    let shares = ctx.vault.deposit(&ctx.alice, &1_000);
+    assert_eq!(shares, 1_000);
+    assert_last_vault_event(
+        &env,
+        &ctx.contract_id,
+        (symbol_short!("deposit"), ctx.alice.clone()).into_val(&env),
+        (1_000_i128, 1_000_i128).into_val(&env),
+    );
+
+    ctx.vault.add_yield(&ctx.yield_provider, &500);
+    assert_last_vault_event(
+        &env,
+        &ctx.contract_id,
+        (symbol_short!("yield"), ctx.yield_provider.clone()).into_val(&env),
+        500_i128.into_val(&env),
+    );
+
+    let assets = ctx.vault.withdraw(&ctx.alice, &100);
+    assert_eq!(assets, 150);
+    assert_last_vault_event(
+        &env,
+        &ctx.contract_id,
+        (symbol_short!("withdraw"), ctx.alice.clone()).into_val(&env),
+        (150_i128, 100_i128).into_val(&env),
+    );
+
+    ctx.vault.transfer(&ctx.alice, &ctx.bob, &100);
+    assert_last_vault_event(
+        &env,
+        &ctx.contract_id,
+        (
+            symbol_short!("transfer"),
+            ctx.alice.clone(),
+            ctx.bob.clone(),
+        )
+            .into_val(&env),
+        100_i128.into_val(&env),
+    );
+
+    ctx.vault.approve(&ctx.alice, &spender, &70);
+    assert_last_vault_event(
+        &env,
+        &ctx.contract_id,
+        (symbol_short!("approve"), ctx.alice.clone(), spender.clone()).into_val(&env),
+        70_i128.into_val(&env),
+    );
+
+    ctx.vault
+        .transfer_from(&spender, &ctx.alice, &ctx.bob, &50);
+    assert_last_vault_event(
+        &env,
+        &ctx.contract_id,
+        (
+            symbol_short!("transfer"),
+            ctx.alice.clone(),
+            ctx.bob.clone(),
+        )
+            .into_val(&env),
+        50_i128.into_val(&env),
+    );
 }
