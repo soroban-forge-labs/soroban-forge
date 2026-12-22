@@ -5,7 +5,7 @@ use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger};
 use soroban_sdk::{
     contract, contractimpl, symbol_short, token::StellarAssetClient, token::TokenClient, vec, Address,
-    Env, IntoVal, String,
+    AuthorizedFunction, Env, IntoVal, String,
 };
 
 /// Mock NFT contract implementing the `nft` template interface.
@@ -144,6 +144,12 @@ fn test_list_and_get_listing() {
     // Seller lists NFT
     ctx.marketplace
         .list(&ctx.seller, &ctx.nft_id, &1, &ctx.payment.address, &1_000);
+    assert!(env.auths().iter().any(|(address, invocation)| {
+        address == &ctx.seller && invocation.function == AuthorizedFunction::Contract((
+            ctx.marketplace.address.clone(), symbol_short!("list"),
+            (&ctx.seller, &ctx.nft_id, &1, &ctx.payment.address, &1_000).into_val(&env),
+        ))
+    }));
 
     // NFT is now held in escrow by marketplace contract
     assert_eq!(ctx.nft.owner_of(&1), ctx.marketplace_id);
@@ -176,6 +182,11 @@ fn test_buy_and_fee_accounting() {
 
     // Buyer purchases NFT
     ctx.marketplace.buy(&ctx.buyer, &ctx.nft_id, &1);
+    assert!(env.auths().iter().any(|(address, invocation)| {
+        address == &ctx.buyer && invocation.function == AuthorizedFunction::Contract((
+            ctx.marketplace.address.clone(), symbol_short!("buy"), (&ctx.buyer, &ctx.nft_id, &1).into_val(&env),
+        ))
+    }));
 
     // Verify NFT ownership transferred to buyer
     assert_eq!(ctx.nft.owner_of(&1), ctx.buyer);
@@ -256,6 +267,11 @@ fn test_cancel() {
 
     // Seller cancels listing
     ctx.marketplace.cancel(&ctx.seller, &ctx.nft_id, &10);
+    assert!(env.auths().iter().any(|(address, invocation)| {
+        address == &ctx.seller && invocation.function == AuthorizedFunction::Contract((
+            ctx.marketplace.address.clone(), symbol_short!("cancel"), (&ctx.seller, &ctx.nft_id, &10).into_val(&env),
+        ))
+    }));
 
     // NFT returned to seller
     assert_eq!(ctx.nft.owner_of(&10), ctx.seller);
@@ -290,9 +306,19 @@ fn test_admin_updates() {
     let new_admin = Address::generate(&env);
 
     ctx.marketplace.set_fee_bps(&300);
+    assert!(env.auths().iter().any(|(address, invocation)| {
+        address == &ctx.admin && invocation.function == AuthorizedFunction::Contract((
+            ctx.marketplace.address.clone(), symbol_short!("set_fee_bps"), (&300_u32,).into_val(&env),
+        ))
+    }));
     assert_eq!(ctx.marketplace.fee_bps(), 300);
 
     ctx.marketplace.set_treasury(&new_treasury);
+    assert!(env.auths().iter().any(|(address, invocation)| {
+        address == &ctx.admin && invocation.function == AuthorizedFunction::Contract((
+            ctx.marketplace.address.clone(), symbol_short!("set_treasury"), (&new_treasury,).into_val(&env),
+        ))
+    }));
     assert_eq!(ctx.marketplace.treasury(), new_treasury);
 
 }

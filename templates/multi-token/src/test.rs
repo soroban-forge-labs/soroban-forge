@@ -1,7 +1,7 @@
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Ledger};
-use soroban_sdk::{vec, Address, Env, String};
+use soroban_sdk::{symbol_short, vec, Address, AuthorizedFunction, Env, IntoVal, String};
 
 fn setup(env: &Env) -> (MultiTokenContractClient<'_>, Address) {
     env.mock_all_auths();
@@ -28,6 +28,7 @@ fn mint_across_multiple_ids() {
     let (mt, _admin) = setup(&env);
     let alice = Address::generate(&env);
     mt.mint(&alice, &1, &100);
+    assert!(env.auths().iter().any(|(address, invocation)| address == &admin && invocation.function == AuthorizedFunction::Contract((id.clone(), symbol_short!("mint"), (&alice, &1_u32, &100_i128).into_val(&env)))));
     mt.mint(&alice, &2, &50);
     mt.mint(&alice, &3, &1);
     assert_eq!(mt.balance_of(&alice, &1), 100);
@@ -87,6 +88,7 @@ fn mint_batch_across_multiple_ids() {
     let ids = vec![&env, 1u32, 2u32, 3u32];
     let amounts = vec![&env, 10i128, 20i128, 30i128];
     mt.mint_batch(&alice, &ids, &amounts);
+    assert!(env.auths().iter().any(|(address, invocation)| address == &admin && invocation.function == AuthorizedFunction::Contract((id.clone(), symbol_short!("mint_batch"), (&alice, &ids, &amounts).into_val(&env)))));
     assert_eq!(mt.balance_of(&alice, &1), 10);
     assert_eq!(mt.balance_of(&alice, &2), 20);
     assert_eq!(mt.balance_of(&alice, &3), 30);
@@ -292,6 +294,7 @@ fn single_and_batch_ops_publish_contractevents() {
     assert_eq!(env.events().all(), vec![&env, expected]);
 
     mt.transfer(&alice, &bob, &1, &40);
+    assert!(env.auths().iter().any(|(address, invocation)| address == &alice && invocation.function == AuthorizedFunction::Contract((id.clone(), symbol_short!("transfer"), (&alice, &bob, &1_u32, &40_i128).into_val(&env)))));
     let expected = (
         id.clone(),
         (symbol_short!("transfer"), alice.clone(), bob.clone(), 1_u32).into_val(&env),
@@ -300,6 +303,7 @@ fn single_and_batch_ops_publish_contractevents() {
     assert_eq!(env.events().all(), vec![&env, expected]);
 
     mt.transfer_batch(&alice, &bob, &ids, &amounts);
+    assert!(env.auths().iter().any(|(address, invocation)| address == &alice && invocation.function == AuthorizedFunction::Contract((id.clone(), symbol_short!("transfer_batch"), (&alice, &bob, &ids, &amounts).into_val(&env)))));
     let expected = (
         id.clone(),
         (symbol_short!("xferbatch"), alice.clone(), bob.clone()).into_val(&env),
@@ -308,6 +312,7 @@ fn single_and_batch_ops_publish_contractevents() {
     assert_eq!(env.events().all(), vec![&env, expected]);
 
     mt.burn(&bob, &1, &5);
+    assert!(env.auths().iter().any(|(address, invocation)| address == &bob && invocation.function == AuthorizedFunction::Contract((id.clone(), symbol_short!("burn"), (&bob, &1_u32, &5_i128).into_val(&env)))));
     let expected = (
         id.clone(),
         (symbol_short!("burn"), bob.clone(), 1_u32).into_val(&env),
@@ -316,6 +321,7 @@ fn single_and_batch_ops_publish_contractevents() {
     assert_eq!(env.events().all(), vec![&env, expected]);
 
     mt.burn_batch(&bob, &ids, &amounts);
+    assert!(env.auths().iter().any(|(address, invocation)| address == &bob && invocation.function == AuthorizedFunction::Contract((id.clone(), symbol_short!("burn_batch"), (&bob, &ids, &amounts).into_val(&env)))));
     let expected = (
         id,
         (symbol_short!("burnbatch"), bob.clone()).into_val(&env),

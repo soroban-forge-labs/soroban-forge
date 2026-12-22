@@ -2,9 +2,9 @@ extern crate std;
 
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
-use soroban_sdk::testutils::{Address as _, Events as _, Ledger};
+use soroban_sdk::testutils::{Address as _, AuthorizedFunction, Events as _, Ledger};
 use soroban_sdk::{
-    symbol_short, token::StellarAssetClient, token::TokenClient, vec, Address, Env, IntoVal, Val,
+    symbol_short, token::StellarAssetClient, token::TokenClient, vec, Address, Env, IntoVal, Symbol, Val,
 };
 
 /// Amounts in the allowlist, one per generated claimant.
@@ -105,6 +105,8 @@ fn setup(env: &Env) -> Fixture<'_> {
     let tree = Tree::build(env, &contract_id, &entries);
     contract.initialize(&admin, &token.address, &tree.root);
     contract.fund(&TOTAL);
+    assert!(env.auths().iter().any(|(address, invocation)| address == &admin && invocation.function == AuthorizedFunction::Contract((contract_id.clone(), Symbol::new(env, "initialize"), (&admin, &token.address, &tree.root).into_val(env)))));
+    assert!(env.auths().iter().any(|(address, invocation)| address == &admin && invocation.function == AuthorizedFunction::Contract((contract_id.clone(), symbol_short!("fund"), (&TOTAL,).into_val(env)))));
 
     Fixture {
         contract,
@@ -127,6 +129,7 @@ fn eligible_address_claims_its_amount() {
     assert!(f.contract.verify(&claimant, &AMOUNTS[0], &proof));
 
     assert_eq!(f.contract.claim(&claimant, &AMOUNTS[0], &proof), AMOUNTS[0]);
+    assert!(env.auths().iter().any(|(address, invocation)| address == &claimant && invocation.function == AuthorizedFunction::Contract((f.contract_id.clone(), symbol_short!("claim"), (&claimant, &AMOUNTS[0], &proof).into_val(&env)))));
 
     assert_eq!(f.token.client.balance(&claimant), AMOUNTS[0]);
     assert!(f.contract.has_claimed(&claimant));
@@ -207,6 +210,7 @@ fn admin_sweeps_what_is_left_after_the_window() {
 
     let left = TOTAL - AMOUNTS[0];
     assert_eq!(f.contract.sweep(), left);
+    assert!(env.auths().iter().any(|(address, invocation)| address == &f.admin && invocation.function == AuthorizedFunction::Contract((f.contract_id.clone(), symbol_short!("sweep"), ().into_val(&env)))));
     assert_eq!(f.token.client.balance(&f.admin), left);
     assert_eq!(f.token.client.balance(&f.contract_id), 0);
 }
@@ -260,6 +264,7 @@ fn instance_storage_outlives_the_default_ttl() {
 
     let new_root = BytesN::from_array(&env, &[7; 32]);
     f.contract.set_root(&new_root);
+    assert!(env.auths().iter().any(|(address, invocation)| address == &f.admin && invocation.function == AuthorizedFunction::Contract((f.contract_id.clone(), symbol_short!("set_root"), (&new_root,).into_val(&env)))));
     assert_eq!(f.contract.root(), new_root);
 
     let ttl = env.as_contract(&f.contract_id, || env.storage().instance().get_ttl());
