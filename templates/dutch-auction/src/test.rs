@@ -3,7 +3,15 @@ extern crate std;
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{testutils::{Ledger, MockAuth, MockAuthInvoke}, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal};
+use soroban_sdk::{
+    testutils::{Ledger, MockAuth, MockAuthInvoke},
+    token::{StellarAssetClient, TokenClient},
+    Address, Env, IntoVal, InvokeError,
+};
+
+fn contract_err(error: Error) -> Result<soroban_sdk::Error, InvokeError> {
+    Ok(soroban_sdk::Error::from_contract_error(error as u32))
+}
 
 struct Tok<'a> {
     address: Address,
@@ -36,7 +44,7 @@ struct TestContext<'a> {
     asset_amount: i128,
 }
 
-fn setup(env: &Env) -> TestContext<'_> {
+fn setup_unfunded(env: &Env) -> TestContext<'_> {
     env.mock_all_auths();
 
     let start_ts = 1_000_000_u64;
@@ -70,9 +78,6 @@ fn setup(env: &Env) -> TestContext<'_> {
     asset_token.admin.mint(&seller, &asset_amount);
     payment_token.admin.mint(&buyer, &10_000);
 
-    // Fund the auction
-    contract.fund();
-
     TestContext {
         contract,
         asset_token,
@@ -85,6 +90,12 @@ fn setup(env: &Env) -> TestContext<'_> {
         floor_price,
         asset_amount,
     }
+}
+
+fn setup(env: &Env) -> TestContext<'_> {
+    let ctx = setup_unfunded(env);
+    ctx.contract.fund();
+    ctx
 }
 
 #[test]
@@ -178,14 +189,71 @@ fn test_purchase_mid_auction() {
 }
 
 #[test]
-#[should_panic]
+fn test_cannot_buy_before_funding() {
+    let env = Env::default();
+    let ctx = setup_unfunded(&env);
+
+    assert_eq!(ctx.contract.get_state(), AuctionState::Pending);
+    assert_eq!(
+        ctx.contract.try_buy(&ctx.buyer),
+        Err(contract_err(Error::AuctionIsNotOpenForPurchase))
+    );
+    assert_eq!(ctx.contract.get_state(), AuctionState::Pending);
+    assert_eq!(ctx.payment_token.client.balance(&ctx.buyer), 10_000);
+    assert_eq!(ctx.asset_token.client.balance(&ctx.seller), ctx.asset_amount);
+}
+
+#[test]
 fn test_cannot_buy_twice() {
     let env = Env::default();
     let ctx = setup(&env);
 
     ctx.contract.buy(&ctx.buyer);
-    // Second purchase attempt should panic
-    ctx.contract.buy(&ctx.buyer);
+    assert_eq!(ctx.contract.get_state(), AuctionState::Settled);
+
+    // Second purchase attempt by the same buyer fails with AuctionIsNotOpenForPurchase
+    assert_eq!(
+        ctx.contract.try_buy(&ctx.buyer),
+        Err(contract_err(Error::AuctionIsNotOpenForPurchase))
+    );
+
+    // Purchase attempt by another buyer also fails once settled
+    let second_buyer = Address::generate(&env);
+    ctx.payment_token.admin.mint(&second_buyer, &10_000);
+    assert_eq!(
+        ctx.contract.try_buy(&second_buyer),
+        Err(contract_err(Error::AuctionIsNotOpenForPurchase))
+    );
+}
+
+#[test]
+fn test_cannot_buy_after_auction_ended_by_cancel() {
+    let env = Env::default();
+    let ctx = setup(&env);
+
+    // Advance past the decay window and end the auction via cancel
+    env.ledger()
+        .with_mut(|li| li.timestamp = ctx.start_ts + ctx.duration + 1);
+    ctx.contract.cancel();
+    assert_eq!(ctx.contract.get_state(), AuctionState::Canceled);
+
+    assert_eq!(
+        ctx.contract.try_buy(&ctx.buyer),
+        Err(contract_err(Error::AuctionIsNotOpenForPurchase))
+    );
+    assert_eq!(ctx.contract.get_state(), AuctionState::Canceled);
+    assert_eq!(ctx.payment_token.client.balance(&ctx.buyer), 10_000);
+}
+
+#[test]
+fn test_cannot_fund_twice() {
+    let env = Env::default();
+    let ctx = setup(&env);
+
+    assert_eq!(
+        ctx.contract.try_fund(),
+        Err(contract_err(Error::AuctionCanOnlyBeFundedWhenPending))
+    );
 }
 
 #[test]
@@ -218,13 +286,38 @@ fn auth_is_required_from_the_expected_buyer() {
 }
 
 #[test]
-#[should_panic]
+fn test_cannot_cancel_before_funding() {
+    let env = Env::default();
+    let ctx = setup_unfunded(&env);
+
+    assert_eq!(
+        ctx.contract.try_cancel(),
+        Err(contract_err(Error::CanOnlyCancelAnOpenAuction))
+    );
+}
+
+#[test]
 fn test_cannot_cancel_after_settled() {
     let env = Env::default();
     let ctx = setup(&env);
 
     ctx.contract.buy(&ctx.buyer);
+    assert_eq!(
+        ctx.contract.try_cancel(),
+        Err(contract_err(Error::CanOnlyCancelAnOpenAuction))
+    );
+}
+
+#[test]
+fn test_cannot_cancel_twice() {
+    let env = Env::default();
+    let ctx = setup(&env);
+
     ctx.contract.cancel();
+    assert_eq!(
+        ctx.contract.try_cancel(),
+        Err(contract_err(Error::CanOnlyCancelAnOpenAuction))
+    );
 }
 
 #[test]
