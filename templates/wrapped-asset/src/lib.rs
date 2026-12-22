@@ -27,6 +27,7 @@ pub enum Error {
     AlreadyInitialized = 4,
     AmountMustBePositive = 5,
     InsufficientWrapperBalance = 6,
+    Overflow = 7,
 }
 
 
@@ -225,10 +226,18 @@ impl WrappedAssetContract {
         client.transfer(&from, &env.current_contract_address(), &amount);
 
         let balance = read_balance(&env, &from);
-        write_balance(&env, &from, balance + amount);
+        let new_balance = match balance.checked_add(amount) {
+            Some(value) => value,
+            None => panic_with_error!(&env, Error::Overflow),
+        };
 
         let total_supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap();
-        let new_total = total_supply + amount;
+        let new_total = match total_supply.checked_add(amount) {
+            Some(value) => value,
+            None => panic_with_error!(&env, Error::Overflow),
+        };
+
+        write_balance(&env, &from, new_balance);
         env.storage()
             .instance()
             .set(&DataKey::TotalSupply, &new_total);

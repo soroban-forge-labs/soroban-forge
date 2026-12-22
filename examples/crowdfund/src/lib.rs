@@ -62,6 +62,7 @@ pub enum Error {
     TargetReached = 6,
     AlreadyClaimed = 7,
     NothingPledged = 8,
+    Overflow = 9,
 }
 
 #[contracttype]
@@ -156,7 +157,12 @@ impl CrowdfundContract {
             &amount,
         );
 
-        let new_pledge = pledge_of(&env, &from) + amount;
+        let new_pledge = pledge_of(&env, &from)
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
+        let new_total = total_pledged(&env)
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
         let key = DataKey::Pledge(from.clone());
         env.storage().persistent().set(&key, &new_pledge);
         env.storage()
@@ -164,7 +170,7 @@ impl CrowdfundContract {
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
         env.storage()
             .instance()
-            .set(&DataKey::TotalPledged, &(total_pledged(&env) + amount));
+            .set(&DataKey::TotalPledged, &new_total);
         extend_instance_ttl(&env);
 
         Pledge { from, amount }.publish(&env);

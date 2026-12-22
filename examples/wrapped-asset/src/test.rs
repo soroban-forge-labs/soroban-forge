@@ -105,6 +105,19 @@ fn total_supply_always_matches_locked_underlying() {
 
 #[test]
 #[should_panic]
+fn wrap_overflowing_balance_fails() {
+    let env = Env::default();
+    let (contract, token) = setup(&env);
+
+    let user = Address::generate(&env);
+    token.admin.mint(&user, &i128::MAX);
+
+    contract.wrap(&user, &1);
+    contract.wrap(&user, &1);
+}
+
+#[test]
+#[should_panic]
 fn unwrap_more_than_balance_fails() {
     let env = Env::default();
     let (contract, token) = setup(&env);
