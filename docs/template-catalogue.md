@@ -434,7 +434,7 @@ This contract uses a version-marker pattern to safely migrate persistent
 storage layouts across contract upgrades. The migration runs exactly once
 and is idempotent.
 
-**Entrypoints:** `init`, `get_counter`, `get_name`, `increment`, `set_name`, `version`
+**Entrypoints:** `__constructor` (runs at deploy), `upgrade`, `migrate`, `get_counter`, `get_name`, `increment`, `set_name`, `version`
 
 **When to pick it:** learning or bootstrapping the version-marker pattern for safely migrating storage layouts across upgrades
 
