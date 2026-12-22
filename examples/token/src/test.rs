@@ -2,7 +2,23 @@ use super::*;
 use soroban_sdk::testutils::Address as _; // minor: keep import explicit
 use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Events as _, Ledger};
-use soroban_sdk::{symbol_short, vec, Address, Env, IntoVal, String, Val, Vec};
+use soroban_sdk::{
+    symbol_short, vec, Address, AuthorizedFunction, AuthorizedInvocation, Env, IntoVal, String,
+    Val, Vec,
+};
+
+fn assert_auth(env: &Env, address: &Address, client: &TokenContractClient<'_>, name: soroban_sdk::Symbol, args: Val) {
+    assert_eq!(
+        env.auths(),
+        std::vec![(
+            address.clone(),
+            AuthorizedInvocation {
+                function: AuthorizedFunction::Contract((client.address.clone(), name, args)),
+                sub_invocations: std::vec![],
+            },
+        )]
+    );
+}
 
 /// Assert that the last invocation published exactly one event from the token,
 /// with these topics and data.
@@ -232,6 +248,66 @@ fn token_operations_publish_events() {
         (symbol_short!("burn"), alice).into_val(&env),
         20i128.into_val(&env),
     );
+}
+
+#[test]
+fn authorization_entries_name_the_expected_signer() {
+    let env = Env::default();
+    let (token, admin) = setup(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let spender = Address::generate(&env);
+
+    token.mint(&alice, &1000);
+    assert_auth(&env, &admin, &token, symbol_short!("mint"), (alice.clone(), 1000i128).into_val(&env));
+    token.transfer(&alice, &bob, &100);
+    assert_auth(&env, &alice, &token, symbol_short!("transfer"), (bob.clone(), 100i128).into_val(&env));
+    token.approve(&alice, &spender, &500, &200);
+    assert_auth(&env, &alice, &token, symbol_short!("approve"), (spender.clone(), 500i128, 200u32).into_val(&env));
+    token.transfer_from(&spender, &alice, &bob, &50);
+    assert_auth(&env, &spender, &token, symbol_short!("transfer_from"), (alice.clone(), bob.clone(), 50i128).into_val(&env));
+    token.burn(&alice, &10);
+    assert_auth(&env, &alice, &token, symbol_short!("burn"), 10i128.into_val(&env));
+    token.burn_from(&spender, &alice, &20);
+    assert_auth(&env, &spender, &token, symbol_short!("burn_from"), (alice.clone(), 20i128).into_val(&env));
+
+    let new_admin = Address::generate(&env);
+    token.propose_admin(&new_admin);
+    assert_auth(&env, &admin, &token, symbol_short!("propose_admin"), (new_admin.clone(),).into_val(&env));
+    token.accept_admin();
+    assert_auth(&env, &new_admin, &token, symbol_short!("accept_admin"), ().into_val(&env));
+    token.propose_admin(&admin);
+    token.cancel_admin_proposal();
+    assert_auth(&env, &new_admin, &token, symbol_short!("cancel_admin_proposal"), ().into_val(&env));
+}
+
+#[test]
+#[should_panic(expected = "HostError")]
+fn wrong_signer_cannot_mint() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let contract_id = env.register(
+        TokenContract,
+        (
+            admin.clone(),
+            7u32,
+            String::from_str(&env, "Forge Token"),
+            String::from_str(&env, "FORGE"),
+        ),
+    );
+    let token = TokenContractClient::new(&env, &contract_id);
+    let wrong = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &wrong,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &contract_id,
+            fn_name: "mint",
+            args: (recipient.clone(), 10i128).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    token.mint(&recipient, &10);
 }
 
 #[test]
