@@ -2,8 +2,8 @@
 
 use super::*;
 use soroban_sdk::{
-    testutils::{Address as _, Ledger},
-    Address, Env,
+    testutils::{Address as _, Ledger, MockAuth, MockAuthInvoke},
+    Address, Env, IntoVal,
 };
 
 // Minimal SEP-41 token mock for testing.
@@ -54,13 +54,30 @@ fn deposit_and_release() {
 
     let (escrow, token_id) = setup(&env, &depositor, &recipient, &approver, 500, 1000);
     escrow.deposit();
+    assert_eq!(env.auths()[0].0, depositor);
     assert_eq!(escrow.get_state(), EscrowState::Funded);
 
     escrow.approve_release();
+    assert_eq!(env.auths()[0].0, approver);
     assert_eq!(escrow.get_state(), EscrowState::Released);
 
     let token = token_contract::Client::new(&env, &token_id);
     assert_eq!(token.balance(&recipient), 500);
+}
+
+#[test]
+fn wrong_depositor_cannot_deposit() {
+    let env = Env::default();
+    let depositor = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    let approver = Address::generate(&env);
+    let (escrow, _) = setup(&env, &depositor, &recipient, &approver, 100, 1000);
+    let stranger = Address::generate(&env);
+    env.mock_auths(&[MockAuth {
+        address: &stranger,
+        invoke: &MockAuthInvoke { contract: &escrow.address, fn_name: "deposit", args: ().into_val(&env), sub_invokes: &[] },
+    }]);
+    assert!(escrow.try_deposit().is_err());
 }
 
 #[test]
