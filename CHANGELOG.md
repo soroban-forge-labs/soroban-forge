@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `oracle-consumer` template ships a `Cargo.lock`, so scaffolded projects build
   with `--locked` (#786)
 - `pausable` template ships a `Cargo.lock` (#787)
+- `timelock` template ships a `Cargo.lock` (#793)
 ### Fixed
 
 - `flash-loan` template: the pool now extends its instance TTL on construction
