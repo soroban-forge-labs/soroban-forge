@@ -1,6 +1,7 @@
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
-use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke};
+use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
 use soroban_sdk::{
     symbol_short, Address, AuthorizedFunction, AuthorizedInvocation, Bytes, BytesN, Env, IntoVal,
     Symbol, TryIntoVal,
@@ -94,14 +95,137 @@ fn upgrade_bumps_version() {
 }
 
 #[test]
-#[should_panic(expected = "HostError")]
+fn upgraded_contract_runs_and_preserves_state() {
+    let env = Env::default();
+    let (client, admin) = setup(&env);
+    let wasm_hash = test_wasm_hash(&env);
+
+    assert_eq!(client.version(), 1);
+    assert_eq!(client.admin(), admin);
+
+    client.upgrade(&wasm_hash);
+
+    // Post-upgrade reads and state-mutating calls continue to execute against
+    // the upgraded contract instance with existing state intact.
+    assert_eq!(client.version(), 2);
+    assert_eq!(client.admin(), admin);
+
+    let new_admin = Address::generate(&env);
+    client.propose_admin(&new_admin);
+    assert_eq!(client.pending_admin(), Some(new_admin.clone()));
+    client.accept_admin();
+    assert_eq!(client.admin(), new_admin);
+    assert_eq!(client.pending_admin(), None);
+
+    // New admin can perform a subsequent upgrade.
+    client.upgrade(&wasm_hash);
+    assert_eq!(client.version(), 3);
+
+    // Previous admin is rejected after handover.
+    env.mock_auths(&[MockAuth {
+        address: &admin,
+        invoke: &MockAuthInvoke {
+            contract: &client.address,
+            fn_name: "upgrade",
+            args: (wasm_hash.clone(),).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert_eq!(
+        client.try_upgrade(&wasm_hash),
+        Err(Ok(soroban_sdk::Error::from_type_and_code(
+            ScErrorType::Auth,
+            ScErrorCode::InvalidAction,
+        )))
+    );
+    assert_eq!(client.version(), 3);
+}
+
+#[test]
 fn non_admin_cannot_upgrade() {
     let env = Env::default();
     let admin = Address::generate(&env);
+    let stranger = Address::generate(&env);
     let contract_id = env.register(UpgradeableContract, (admin.clone(),));
     let client = UpgradeableContractClient::new(&env, &contract_id);
-    let wasm_hash = BytesN::from_array(&env, &[0; 32]);
-    client.upgrade(&wasm_hash);
+    let wasm_hash = test_wasm_hash(&env);
+
+    env.mock_auths(&[MockAuth {
+        address: &stranger,
+        invoke: &MockAuthInvoke {
+            contract: &contract_id,
+            fn_name: "upgrade",
+            args: (wasm_hash.clone(),).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+
+    assert_eq!(
+        client.try_upgrade(&wasm_hash),
+        Err(Ok(soroban_sdk::Error::from_type_and_code(
+            ScErrorType::Auth,
+            ScErrorCode::InvalidAction,
+        )))
+    );
+    assert_eq!(client.version(), 1);
+    assert_eq!(client.admin(), admin);
+}
+
+#[test]
+fn upgrade_with_unregistered_wasm_fails() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+    let missing_hash = BytesN::from_array(&env, &[0xAB; 32]);
+
+    assert_eq!(
+        client.try_upgrade(&missing_hash),
+        Err(Ok(soroban_sdk::Error::from_type_and_code(
+            ScErrorType::Storage,
+            ScErrorCode::MissingValue,
+        )))
+    );
+    assert_eq!(client.version(), 1);
+}
+
+#[test]
+fn non_admin_cannot_propose_admin() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let stranger = Address::generate(&env);
+    let contract_id = env.register(UpgradeableContract, (admin.clone(),));
+    let client = UpgradeableContractClient::new(&env, &contract_id);
+
+    env.mock_auths(&[MockAuth {
+        address: &stranger,
+        invoke: &MockAuthInvoke {
+            contract: &contract_id,
+            fn_name: "propose_admin",
+            args: (stranger.clone(),).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+
+    assert_eq!(
+        client.try_propose_admin(&stranger),
+        Err(Ok(soroban_sdk::Error::from_type_and_code(
+            ScErrorType::Auth,
+            ScErrorCode::InvalidAction,
+        )))
+    );
+    assert_eq!(client.pending_admin(), None);
+    assert_eq!(client.admin(), admin);
+}
+
+#[test]
+fn accept_and_cancel_without_pending_admin_fail_with_no_pending_admin() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+
+    assert_eq!(client.try_accept_admin(), Err(Ok(Error::NoPendingAdmin)));
+    assert_eq!(
+        client.try_cancel_admin_proposal(),
+        Err(Ok(Error::NoPendingAdmin))
+    );
 }
 
 #[test]
