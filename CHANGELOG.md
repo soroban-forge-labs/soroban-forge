@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 ### Changed
 
+- `vesting` template: tests now cover claiming before the cliff and claiming
+  after revoke, asserting the specific `NothingToClaim` contract error, and
+  the `examples/vesting` example is regenerated (#878)
+
 - `token` template: events are `#[contractevent]` structs with unchanged topics
   and data, so they appear in the contract spec (#775)
 - `cross-contract` template: both contracts publish `#[contractevent]` structs;
