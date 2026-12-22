@@ -243,3 +243,29 @@ fn token_ops_publish_contractevents() {
     );
     assert_eq!(env.events().all(), vec![&env, expected]);
 }
+
+#[test]
+fn wrap_and_unwrap_publish_underlying_transfer_events() {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{symbol_short, IntoVal};
+    let env = Env::default();
+    let (contract, token) = setup(&env);
+    let alice = Address::generate(&env);
+    token.admin.mint(&alice, &1_000);
+
+    contract.wrap(&alice, &400);
+    let expected = (
+        token.address.clone(),
+        (symbol_short!("transfer"), alice.clone(), contract.address.clone()).into_val(&env),
+        400_i128.into_val(&env),
+    );
+    assert_eq!(env.events().all().iter().last(), Some(expected));
+
+    contract.unwrap(&alice, &150);
+    let expected = (
+        token.address.clone(),
+        (symbol_short!("transfer"), contract.address.clone(), alice).into_val(&env),
+        150_i128.into_val(&env),
+    );
+    assert_eq!(env.events().all().iter().last(), Some(expected));
+}
