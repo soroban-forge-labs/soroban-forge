@@ -30,6 +30,17 @@ impl ForgePlugin for BindingsPlugin {
 }
 
 fn main() {
+    // `println!`/`print!` panic when stdout is closed early (e.g. piping into
+    // `head`). Catch that panic and exit quietly with the conventional
+    // broken-pipe status instead of dumping a panic message.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if soroban_forge_core::cli::is_broken_pipe(info.payload()) {
+            std::process::exit(soroban_forge_core::cli::BROKEN_PIPE_EXIT_CODE);
+        }
+        default_hook(info);
+    }));
+
     let plugins: Vec<Box<dyn ForgePlugin>> = vec![
         Box::new(soroban_forge_core::ConfigPlugin),
         Box::new(soroban_forge_init::InitPlugin),

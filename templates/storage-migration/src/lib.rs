@@ -9,9 +9,42 @@
 #![no_std]
 
 use soroban_sdk::{
-    contracterror, contract, contractimpl, contracttype, panic_with_error, Address, BytesN, Env,
-    String,
+    contracterror, contract, contractevent, contractimpl, contracttype, panic_with_error, Address,
+    BytesN, Env, String,
 };
+
+/// Emitted when the contract is initialized. Topics: ("init", admin).
+#[contractevent(topics = ["init"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Init {
+    #[topic]
+    pub admin: Address,
+    pub counter: u32,
+    pub name: String,
+}
+
+/// Emitted when the counter is incremented. Topics: ("increment",).
+#[contractevent(topics = ["increment"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Increment {
+    pub counter: u32,
+}
+
+/// Emitted when the name is updated. Topics: ("set_name",).
+#[contractevent(topics = ["set_name"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SetName {
+    pub name: String,
+}
+
+/// Emitted when storage is migrated from v1 to v2. Topics: ("migrate",).
+#[contractevent(topics = ["migrate"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Migrate {
+    pub from_version: u32,
+    pub to_version: u32,
+    pub counter: u32,
+}
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -152,6 +185,13 @@ impl StorageMigration {
         put_name(&env, &name);
         set_version(&env, CURRENT_VERSION);
         extend_instance_ttl(&env);
+
+        Init {
+            admin,
+            counter: initial_counter,
+            name,
+        }
+        .publish(&env);
     }
 
     /// Replace the contract's Wasm with `new_wasm_hash`. Admin only.

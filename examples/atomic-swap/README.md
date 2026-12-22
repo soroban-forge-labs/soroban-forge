@@ -12,6 +12,14 @@ Both parties authorize the `swap` call. The contract transfers `amount_a` of
 to party A. If either transfer fails, the entire transaction reverts — neither
 side loses funds.
 
+## Events
+
+`swap` publishes one event once both transfers succeed:
+
+| Event | Topics | Data |
+| --- | --- | --- |
+| `swap` | `party_a`, `party_b` | `token_a`, `token_b`, `amount_a`, `amount_b` |
+
 ## Develop
 
 ```sh

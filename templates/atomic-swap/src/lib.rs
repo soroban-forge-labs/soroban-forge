@@ -6,7 +6,23 @@
 
 #![no_std]
 
-use soroban_sdk::{contract, contracterror, contractimpl, panic_with_error, token, Address, Env};
+use soroban_sdk::{
+    contract, contracterror, contractevent, contractimpl, panic_with_error, token, Address, Env,
+};
+
+/// Emitted when a swap settles. Topics: ("swap", party_a, party_b).
+#[contractevent(topics = ["swap"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Swap {
+    #[topic]
+    pub party_a: Address,
+    #[topic]
+    pub party_b: Address,
+    pub token_a: Address,
+    pub token_b: Address,
+    pub amount_a: i128,
+    pub amount_b: i128,
+}
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -60,6 +76,16 @@ impl AtomicSwap {
         // Move token B from party_b -> party_a.
         let client_b = token::Client::new(&env, &token_b);
         client_b.transfer(&party_b, &party_a, &amount_b);
+
+        Swap {
+            party_a,
+            party_b,
+            token_a,
+            token_b,
+            amount_a,
+            amount_b,
+        }
+        .publish(&env);
     }
 }
 
