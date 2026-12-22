@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `pausable` template ships a `Cargo.lock` (#787)
 - `timelock` template ships a `Cargo.lock` (#793)
 - `nft-marketplace` template ships a `Cargo.lock` (#785)
+- `vesting` template ships a `Cargo.lock` (#794)
 ### Fixed
 
 - `flash-loan` template: the pool now extends its instance TTL on construction
