@@ -181,87 +181,150 @@ fn instance_storage_outlives_the_default_ttl() {
 #[test]
 fn token_operations_publish_events() {
     let env = Env::default();
-    let (token, admin) = setup(&env);
-    let alice = Address::generate(&env);
-    let bob = Address::generate(&env);
+    #[test]
+    fn mint_publishes_exact_event() {
+        let env = Env::default();
+        let (token, admin) = setup(&env);
+        let to = Address::generate(&env);
 
-    token.mint(&alice, &1_000);
-    assert_event(
-        &env,
-        &token,
-        (symbol_short!("mint"), admin, alice.clone()).into_val(&env),
-        1_000i128.into_val(&env),
-    );
+        token.mint(&to, &1_000);
+        assert_event(
+            &env,
+            &token,
+            (symbol_short!("mint"), admin, to).into_val(&env),
+            1_000i128.into_val(&env),
+        );
+    }
 
-    token.approve(&alice, &bob, &500, &200);
-    assert_event(
-        &env,
-        &token,
-        (symbol_short!("approve"), alice.clone(), bob.clone()).into_val(&env),
-        (500i128, 200u32).into_val(&env),
-    );
+    #[test]
+    fn approve_publishes_exact_event() {
+        let env = Env::default();
+        let (token, _) = setup(&env);
+        let from = Address::generate(&env);
+        let spender = Address::generate(&env);
 
-    token.transfer(&alice, &bob, &100);
-    assert_event(
-        &env,
-        &token,
-        (symbol_short!("transfer"), alice.clone(), bob.clone()).into_val(&env),
-        100i128.into_val(&env),
-    );
+        token.approve(&from, &spender, &500, &200);
+        assert_event(
+            &env,
+            &token,
+            (symbol_short!("approve"), from, spender).into_val(&env),
+            (500i128, 200u32).into_val(&env),
+        );
+    }
 
-    token.transfer_from(&bob, &alice, &bob, &50);
-    assert_event(
-        &env,
-        &token,
-        (symbol_short!("transfer"), alice.clone(), bob.clone()).into_val(&env),
-        50i128.into_val(&env),
-    );
+    #[test]
+    fn transfer_publishes_exact_event() {
+        let env = Env::default();
+        let (token, _) = setup(&env);
+        let from = Address::generate(&env);
+        let to = Address::generate(&env);
+        token.mint(&from, &100);
 
-    token.burn(&alice, &10);
-    assert_event(
-        &env,
-        &token,
-        (symbol_short!("burn"), alice.clone()).into_val(&env),
-        10i128.into_val(&env),
-    );
+        token.transfer(&from, &to, &40);
+        assert_event(
+            &env,
+            &token,
+            (symbol_short!("transfer"), from, to).into_val(&env),
+            40i128.into_val(&env),
+        );
+    }
 
-    token.burn_from(&bob, &alice, &20);
-    assert_event(
-        &env,
-        &token,
-        (symbol_short!("burn"), alice).into_val(&env),
-        20i128.into_val(&env),
-    );
-}
+    #[test]
+    fn transfer_from_publishes_exact_event() {
+        let env = Env::default();
+        let (token, _) = setup(&env);
+        let from = Address::generate(&env);
+        let spender = Address::generate(&env);
+        let to = Address::generate(&env);
+        token.mint(&from, &100);
+        token.approve(&from, &spender, &60, &200);
 
-#[test]
-fn admin_handover_publishes_events() {
-    let env = Env::default();
-    let (token, admin) = setup(&env);
-    let new_admin = Address::generate(&env);
+        token.transfer_from(&spender, &from, &to, &25);
+        assert_event(
+            &env,
+            &token,
+            (symbol_short!("transfer"), from, to).into_val(&env),
+            25i128.into_val(&env),
+        );
+    }
 
-    token.propose_admin(&new_admin);
-    assert_event(
-        &env,
-        &token,
-        (symbol_short!("propose"), admin.clone()).into_val(&env),
-        new_admin.clone().into_val(&env),
-    );
+    #[test]
+    fn burn_publishes_exact_event() {
+        let env = Env::default();
+        let (token, _) = setup(&env);
+        let from = Address::generate(&env);
+        token.mint(&from, &100);
 
-    token.cancel_admin_proposal();
-    assert_event(
-        &env,
-        &token,
-        (symbol_short!("cancel"), admin.clone()).into_val(&env),
-        ().into_val(&env),
-    );
+        token.burn(&from, &10);
+        assert_event(
+            &env,
+            &token,
+            (symbol_short!("burn"), from).into_val(&env),
+            10i128.into_val(&env),
+        );
+    }
 
-    token.propose_admin(&new_admin);
-    token.accept_admin();
-    assert_event(
-        &env,
-        &token,
-        (symbol_short!("accept"), admin).into_val(&env),
-        new_admin.into_val(&env),
-    );
-}
+    #[test]
+    fn burn_from_publishes_exact_event() {
+        let env = Env::default();
+        let (token, _) = setup(&env);
+        let from = Address::generate(&env);
+        let spender = Address::generate(&env);
+        token.mint(&from, &100);
+        token.approve(&from, &spender, &40, &200);
+
+        token.burn_from(&spender, &from, &20);
+        assert_event(
+            &env,
+            &token,
+            (symbol_short!("burn"), from).into_val(&env),
+            20i128.into_val(&env),
+        );
+    }
+
+    #[test]
+    fn propose_admin_publishes_exact_event() {
+        let env = Env::default();
+        let (token, admin) = setup(&env);
+        let new_admin = Address::generate(&env);
+
+        token.propose_admin(&new_admin);
+        assert_event(
+            &env,
+            &token,
+            (symbol_short!("propose"), admin).into_val(&env),
+            new_admin.into_val(&env),
+        );
+    }
+
+    #[test]
+    fn cancel_admin_proposal_publishes_exact_event() {
+        let env = Env::default();
+        let (token, admin) = setup(&env);
+        let new_admin = Address::generate(&env);
+        token.propose_admin(&new_admin);
+
+        token.cancel_admin_proposal();
+        assert_event(
+            &env,
+            &token,
+            (symbol_short!("cancel"), admin).into_val(&env),
+            ().into_val(&env),
+        );
+    }
+
+    #[test]
+    fn accept_admin_publishes_exact_event() {
+        let env = Env::default();
+        let (token, old_admin) = setup(&env);
+        let new_admin = Address::generate(&env);
+        token.propose_admin(&new_admin);
+
+        token.accept_admin();
+        assert_event(
+            &env,
+            &token,
+            (symbol_short!("accept"), old_admin).into_val(&env),
+            new_admin.into_val(&env),
+        );
+    }
