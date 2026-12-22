@@ -790,3 +790,30 @@ fn deposit_withdraw_and_flash_loan_publish_events() {
         (LOAN, LOAN_FEE).into_val(&env),
     );
 }
+
+#[test]
+fn deposit_share_minting_overflow_is_reported_as_an_error() {
+    let env = Env::default();
+    let ep = empty_pool(&env, FEE_BPS);
+    let lp = Address::generate(&env);
+
+    // Seed the pool with a large balance so the share price is 1:1, then
+    // deposit an amount whose product with the existing share supply exceeds
+    // i128::MAX. Plain multiplication would wrap (or panic in debug builds);
+    // the checked path must surface the contract's Overflow error instead.
+    let seed: i128 = 1_000_000_000_000_000_000; // 1e18
+    let huge: i128 = i128::MAX / seed + 1;
+    // The LP must hold `huge` too, so the transfer succeeds and the share
+    // maths is what fails.
+    StellarAssetClient::new(&env, &ep.token_id).mint(&lp, &(seed + huge));
+    ep.pool.deposit(&lp, &seed);
+    assert_eq!(ep.pool.total_shares(), seed);
+
+    assert_eq!(
+        ep.pool.try_deposit(&lp, &huge),
+        Err(contract_err(Error::Overflow))
+    );
+    // The failed deposit left the pool untouched.
+    assert_eq!(ep.pool.balance(), seed);
+    assert_eq!(ep.pool.total_shares(), seed);
+}

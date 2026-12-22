@@ -73,7 +73,13 @@ fn migrate_if_needed(env: &Env) {
 }
 ```
 
-**Key insight**: Every function that accesses storage calls `migrate_if_needed()` first.
+**Key insight**: state-changing functions call `migrate_if_needed()` first, and the
+admin can run the migration explicitly with `migrate()`. Getters never write
+storage: while a migration is pending they return the values it will produce, so
+they behave the same under RPC simulation as on-chain.
+
+Fresh deployments are set up by `__constructor`, which Soroban runs atomically as
+part of the deploy, so there is no setup entrypoint that could be front-run.
 
 ## Code Example
 
@@ -92,20 +98,31 @@ pub fn get_counter(env: Env) -> u32 {
 ### V2 Contract (after upgrade)
 
 ```rust
-pub fn init(env: Env, admin: Address, counter: u32, name: String) {
-    migrate_if_needed(&env);  // <-- Automatic migration
+pub fn __constructor(env: Env, admin: Address, counter: u32, name: String) {
+    // Runs once, atomically, at deploy time; a fresh contract needs no migration
+    env.storage().instance().set(&DataKey::Admin, &admin);
     env.storage().persistent().set(&DataKey::CounterV2, &counter);
     env.storage().persistent().set(&DataKey::NameV2, &name);
 }
 
-pub fn get_counter(env: Env) -> u32 {
-    migrate_if_needed(&env);  // <-- Automatic migration
-    env.storage().persistent().get(&DataKey::CounterV2).unwrap_or(0)
+/// Admin-gated, idempotent: moves v1 data into the v2 layout.
+pub fn migrate(env: Env) {
+    read_admin(&env).require_auth();
+    migrate_if_needed(&env);
 }
 
-pub fn get_name(env: Env) -> String {
-    migrate_if_needed(&env);  // <-- Automatic migration
-    env.storage().persistent().get(&DataKey::NameV2).unwrap_or(String::from_str(&env, "unknown"))
+pub fn increment(env: Env) {
+    migrate_if_needed(&env);  // <-- state changes migrate lazily
+    // ...
+}
+
+pub fn get_counter(env: Env) -> u32 {
+    // Read-only: a pending migration is reported, never performed
+    if get_version(&env) == VERSION_1 {
+        read_v1_counter(&env)
+    } else {
+        env.storage().persistent().get(&DataKey::CounterV2).unwrap_or(0)
+    }
 }
 ```
 
@@ -113,10 +130,11 @@ pub fn get_name(env: Env) -> String {
 
 This template includes tests that verify:
 
-1. **Direct v1→v2 migration**: Write v1 state, call a v2 function, assert v2 layout
-2. **Idempotency**: Migration runs once and doesn't repeat
-3. **Data preservation**: V1 data is carried forward correctly
-4. **Clean v2 init**: New deployments starting in v2 work fine
+1. **Explicit and lazy v1→v2 migration**: `migrate()` (admin only) and the first state-changing call both move v1 data
+2. **Read-only getters**: reads during a pending migration write nothing
+3. **Idempotency**: Migration runs once and doesn't repeat
+4. **Data preservation**: V1 data (and any stored name) is carried forward correctly
+5. **Clean v2 deploy**: The constructor sets up new deployments in the v2 layout
 
 ```bash
 cargo test
@@ -126,19 +144,15 @@ Example test:
 
 ```rust
 #[test]
-fn test_migration_from_v1_to_v2() {
+fn test_admin_migrate_moves_v1_data() {
     let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
+    env.mock_all_auths();
+    // Deploy, then rewrite storage to the v1 layout an upgraded contract has.
+    let (contract_id, _admin) = deploy_v1(&env, 100, true);
     let client = StorageMigrationClient::new(&env, &contract_id);
 
-    // Simulate v1 state
-    env.storage().instance().set(&DataKey::CounterV1, &100u32);
-    env.storage().instance().set(&DataKey::Version, &1u32);
+    client.migrate();
 
-    // Call a v2 function → triggers migration
-    client.set_name(&String::from_str(&env, "migrated"));
-
-    // Verify
     assert_eq!(client.version(), 2);
     assert_eq!(client.get_counter(), 100);  // v1 counter preserved
 }
@@ -148,7 +162,8 @@ fn test_migration_from_v1_to_v2() {
 
 ### 1. Always Check Version First
 
-Every storage-accessing function should call `migrate_if_needed()` at the start:
+Every state-changing function should call `migrate_if_needed()` at the start
+(getters stay read-only):
 
 ```rust
 pub fn some_function(env: Env) {
