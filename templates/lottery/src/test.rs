@@ -1,7 +1,7 @@
 extern crate std;
 
 use super::*;
-use soroban_sdk::testutils::{Address as _, Events as _};
+use soroban_sdk::testutils::{Address as _, Events as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::{testutils::Ledger, Address, Bytes, BytesN, Env, IntoVal};
 
 fn commit(env: &Env, entrant: &Address, nonce: &BytesN<32>) -> BytesN<32> {
@@ -43,12 +43,14 @@ fn entry_reveal_and_draw_picks_a_revealed_winner() {
     let nonce_c = BytesN::from_array(&env, &[3_u8; 32]);
 
     contract.enter(&alice, &commit(&env, &alice, &nonce_a));
+    assert_eq!(env.auths()[0].0, alice);
     contract.enter(&bob, &commit(&env, &bob, &nonce_b));
     contract.enter(&carol, &commit(&env, &carol, &nonce_c));
 
     // Move into the reveal window.
     env.ledger().with_mut(|li| li.timestamp = commit_deadline);
     contract.reveal(&alice, &nonce_a);
+    assert_eq!(env.auths()[0].0, alice);
     contract.reveal(&bob, &nonce_b);
     contract.reveal(&carol, &nonce_c);
 
@@ -60,6 +62,30 @@ fn entry_reveal_and_draw_picks_a_revealed_winner() {
     assert_eq!(contract.get_winner(), winner);
     // 3 enter + 3 reveal + 1 draw events published.
     assert_eq!(env.events().all().len(), 7);
+}
+
+#[test]
+fn admin_authorizations_are_recorded_and_wrong_entrant_is_rejected() {
+    let env = Env::default();
+    let (contract, admin, _, _) = setup(&env);
+    let new_admin = Address::generate(&env);
+    contract.propose_admin(&new_admin);
+    assert_eq!(env.auths()[0].0, admin);
+    contract.accept_admin();
+    assert_eq!(env.auths()[0].0, new_admin);
+    contract.propose_admin(&admin);
+    assert_eq!(env.auths()[0].0, new_admin);
+    contract.cancel_admin_proposal();
+    assert_eq!(env.auths()[0].0, new_admin);
+
+    let entrant = Address::generate(&env);
+    let stranger = Address::generate(&env);
+    let nonce = BytesN::from_array(&env, &[7_u8; 32]);
+    env.mock_auths(&[MockAuth {
+        address: &stranger,
+        invoke: &MockAuthInvoke { contract: &contract.address, fn_name: "enter", args: (&entrant, &commit(&env, &entrant, &nonce)).into_val(&env), sub_invokes: &[] },
+    }]);
+    assert!(contract.try_enter(&entrant, &commit(&env, &entrant, &nonce)).is_err());
 }
 
 #[test]
