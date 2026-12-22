@@ -36,14 +36,13 @@ pub enum Error {
 }
 
 pub const DAY_IN_LEDGERS: u32 = 17_280;
+/// Upper bound on `cooldown_seconds` (365 days). Keeps `last_claim + cooldown`
+/// well inside `u64` so a claim can never trap on arithmetic overflow.
+pub const MAX_COOLDOWN_SECONDS: u64 = 365 * 24 * 60 * 60;
 /// Instance storage (admin and faucet settings) is bumped to this many ledgers
 /// on every state-changing call so the contract is not archived while in use.
 pub const INSTANCE_TTL: u32 = 30 * DAY_IN_LEDGERS;
 pub const INSTANCE_TTL_THRESHOLD: u32 = INSTANCE_TTL - DAY_IN_LEDGERS;
-
-/// Upper bound on `cooldown_seconds` so `last_claim + cooldown` can never
-/// overflow a `u64` timestamp.
-pub const MAX_COOLDOWN_SECONDS: u64 = u64::MAX / 2;
 
 fn extend_instance(env: &Env) {
     env.storage()
@@ -169,7 +168,8 @@ impl FaucetContract {
     /// * `admin` — address that funds the faucet with tokens
     /// * `token` — contract address of the SEP-41 token to dispense
     /// * `amount_per_claim` — fixed amount sent on every successful claim
-    /// * `cooldown_seconds` — minimum time an address must wait between claims
+    /// * `cooldown_seconds` — minimum time an address must wait between claims;
+    ///   must not exceed `MAX_COOLDOWN_SECONDS`
     pub fn initialize(
         env: Env,
         admin: Address,
@@ -292,6 +292,10 @@ impl FaucetContract {
         Withdrawn { admin, amount }.publish(&env);
     }
 
+    /// Update the claim amount and cooldown. Admin only.
+    ///
+    /// `amount_per_claim` must be positive and `cooldown_seconds` must not
+    /// exceed `MAX_COOLDOWN_SECONDS`; otherwise the call reverts.
     pub fn set_params(env: Env, amount_per_claim: i128, cooldown_seconds: u64) {
         extend_instance(&env);
         let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
@@ -385,8 +389,8 @@ impl FaucetContract {
 
         let key = DataKey::LastClaim(to.clone());
         if let Some(last_claim) = env.storage().persistent().get::<_, u64>(&key) {
-            // Saturating add: a cooldown that pushes the next claim past the
-            // end of the timestamp range must not trap.
+            // `saturating_add` keeps a large cooldown from trapping with a host
+            // overflow error; the cooldown is also bounded by `set_params`.
             if now < last_claim.saturating_add(cooldown) {
                 panic_with_error!(&env, Error::CooldownNotElapsed);
             }

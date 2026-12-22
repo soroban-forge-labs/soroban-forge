@@ -14,6 +14,10 @@ struct Tok<'a> {
     admin: StellarAssetClient<'a>,
 }
 
+fn cerr(e: Error) -> soroban_sdk::Error {
+    soroban_sdk::Error::from_contract_error(e as u32)
+}
+
 fn make_token(env: &Env) -> Tok<'_> {
     let issuer = Address::generate(env);
     let sac = env.register_stellar_asset_contract_v2(issuer);
@@ -106,29 +110,46 @@ fn claim_before_cooldown_rejected() {
 }
 
 #[test]
-fn huge_cooldown_is_rejected_by_set_params() {
+fn set_params_rejects_cooldown_above_max() {
     let env = Env::default();
     let (contract, _token, _admin, _start_ts) = setup(&env);
 
-    let result = contract.try_set_params(&50, &u64::MAX);
-    assert!(result.is_err(), "an overflowing cooldown must be rejected");
+    let result = contract.try_set_params(&50, &(MAX_COOLDOWN_SECONDS + 1));
+    assert_eq!(result, Err(Ok(cerr(Error::CooldownTooLarge))));
 }
 
 #[test]
-fn huge_cooldown_does_not_trap_claim() {
+fn initialize_rejects_cooldown_above_max() {
     let env = Env::default();
-    let (contract, token, _admin, start_ts) = setup(&env);
+    env.mock_all_auths();
+    let token = make_token(&env);
+    let admin = Address::generate(&env);
+    let contract_id = env.register(FaucetContract, ());
+    let contract = FaucetContractClient::new(&env, &contract_id);
 
+    let result = contract.try_initialize(&admin, &token.address, &100, &(MAX_COOLDOWN_SECONDS + 1));
+    assert_eq!(result, Err(Ok(cerr(Error::CooldownTooLarge))));
+}
+
+#[test]
+fn claim_with_max_cooldown_near_u64_max_does_not_trap() {
+    let env = Env::default();
+    let (contract, token, _admin, _start_ts) = setup(&env);
+
+    // A cooldown at the upper bound is accepted.
+    contract.set_params(&100, &MAX_COOLDOWN_SECONDS);
+
+    // Claim close to u64::MAX so that `last_claim + cooldown` would
+    // overflow a plain addition on the next attempt.
+    env.ledger().with_mut(|li| li.timestamp = u64::MAX - 10);
     let user = Address::generate(&env);
     contract.claim(&user);
+    assert_eq!(token.client.balance(&user), 100);
 
-    // A cooldown that would overflow `last_claim + cooldown` is refused.
-    assert!(contract.try_set_params(&50, &u64::MAX).is_err());
-
-    // The original cooldown still applies and repeat claims keep working.
-    env.ledger().with_mut(|li| li.timestamp = start_ts + 3600);
-    contract.claim(&user);
-    assert_eq!(token.client.balance(&user), 200);
+    // A repeat claim must be refused with a contract error, not a host trap.
+    let result = contract.try_claim(&user);
+    assert_eq!(result, Err(Ok(cerr(Error::CooldownNotElapsed))));
+    assert_eq!(token.client.balance(&user), 100);
 }
 
 #[test]

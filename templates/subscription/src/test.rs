@@ -6,6 +6,10 @@ use soroban_sdk::testutils::{AuthorizedFunction};
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::{symbol_short, testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal};
 
+fn cerr(e: Error) -> soroban_sdk::Error {
+    soroban_sdk::Error::from_contract_error(e as u32)
+}
+
 /// Every event published so far as `(contract, topics, data)` tuples.
 ///
 /// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
@@ -291,7 +295,7 @@ fn initialize_rejects_an_interval_above_the_maximum() {
         &AMOUNT,
         &(MAX_INTERVAL_SECONDS + 1),
     );
-    assert_eq!(result, Err(Ok(Error::IntervalTooLarge)));
+    assert_eq!(result, Err(Ok(cerr(Error::IntervalTooLarge))));
 
     // The maximum itself is accepted.
     contract.initialize(&merchant, &token.address, &AMOUNT, &MAX_INTERVAL_SECONDS);
@@ -307,7 +311,7 @@ fn subscribe_returns_an_error_when_next_charge_would_overflow() {
         .with_mut(|li| li.timestamp = u64::MAX - INTERVAL + 1);
 
     let result = f.contract.try_subscribe(&f.subscriber);
-    assert_eq!(result, Err(Ok(Error::TimestampOverflow)));
+    assert_eq!(result, Err(Ok(cerr(Error::TimestampOverflow))));
     assert!(!f.contract.is_active(&f.subscriber));
 }
 
@@ -321,7 +325,7 @@ fn charge_returns_an_error_when_next_charge_would_overflow() {
         .with_mut(|li| li.timestamp = u64::MAX - INTERVAL + 1);
 
     let result = f.contract.try_charge(&f.subscriber);
-    assert_eq!(result, Err(Ok(Error::TimestampOverflow)));
+    assert_eq!(result, Err(Ok(cerr(Error::TimestampOverflow))));
     // The failed charge must not have moved any funds.
     assert_eq!(f.token.client.balance(&f.merchant), AMOUNT);
     assert_eq!(f.contract.subscription(&f.subscriber).charges, 1);

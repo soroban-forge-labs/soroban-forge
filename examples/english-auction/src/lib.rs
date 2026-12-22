@@ -30,8 +30,13 @@ pub enum Error {
     NoRefundAvailable = 14,
     DurationTooLarge = 15,
     ExtensionWindowTooLarge = 16,
-    TimeOverflow = 17,
+    EndTimeOverflow = 17,
 }
+
+/// Maximum allowed auction duration in seconds (~10 years).
+pub const MAX_DURATION_SECONDS: u64 = 10 * 365 * 24 * 60 * 60;
+/// Maximum allowed anti-sniping extension window in seconds (~1 year).
+pub const MAX_EXTENSION_WINDOW_SECONDS: u64 = 365 * 24 * 60 * 60;
 
 
 /// Ledgers per day, assuming ~5s per ledger.
@@ -44,10 +49,6 @@ pub const INSTANCE_TTL_THRESHOLD: u32 = INSTANCE_TTL_EXTEND_TO - DAY_IN_LEDGERS;
 pub const PERSISTENT_TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
 /// Threshold below which persistent storage TTL is extended (~29 days).
 pub const PERSISTENT_TTL_THRESHOLD: u32 = PERSISTENT_TTL_EXTEND_TO - DAY_IN_LEDGERS;
-/// Maximum allowed auction duration in seconds (~10 years).
-pub const MAX_DURATION_SECONDS: u64 = 10 * 365 * 24 * 60 * 60;
-/// Maximum allowed anti-sniping extension window in seconds (~1 year).
-pub const MAX_EXTENSION_WINDOW_SECONDS: u64 = 365 * 24 * 60 * 60;
 
 #[contracttype]
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -95,6 +96,14 @@ fn extend_persistent_ttl(env: &Env, key: &DataKey) {
         .extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
 }
 
+/// Compute `start_time + duration`, failing with a contract error on overflow.
+fn checked_end_time(env: &Env, start_time: u64, duration: u64) -> u64 {
+    match start_time.checked_add(duration) {
+        Some(end_time) => end_time,
+        None => panic_with_error!(env, Error::EndTimeOverflow),
+    }
+}
+
 #[contract]
 pub struct EnglishAuctionContract;
 
@@ -107,10 +116,12 @@ impl EnglishAuctionContract {
     /// * `payment_token` — contract address of the SEP-41 token used for bidding
     /// * `asset_amount` — quantity of asset tokens offered for sale
     /// * `reserve_price` — minimum starting bid in payment tokens
-    /// * `duration_seconds` — duration of the auction in seconds
+    /// * `duration_seconds` — duration of the auction in seconds; must be
+    ///   positive and at most [`MAX_DURATION_SECONDS`]
     /// * `min_increment_bps` — minimum bid increment in basis points
     /// * `extension_window_seconds` — anti-sniping window; bids within this
-    ///   window of the end extend the auction by `extension_window_seconds`
+    ///   window of the end extend the auction by `extension_window_seconds`;
+    ///   must be at most [`MAX_EXTENSION_WINDOW_SECONDS`]
     #[allow(clippy::too_many_arguments)]
     pub fn __constructor(
         env: Env,
@@ -191,9 +202,22 @@ impl EnglishAuctionContract {
         // so a seller who funds late still gets the full duration (#577).
         let start_time = env.ledger().timestamp();
         let duration: u64 = env.storage().instance().get(&DataKey::Duration).unwrap();
-        if start_time.checked_add(duration).is_none() {
-            panic_with_error!(&env, Error::TimeOverflow);
+        if duration == 0 {
+            panic_with_error!(&env, Error::DurationMustBePositive);
         }
+        if duration > MAX_DURATION_SECONDS {
+            panic_with_error!(&env, Error::DurationTooLarge);
+        }
+        let extension_window: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::ExtensionWindow)
+            .unwrap_or(0);
+        if extension_window > MAX_EXTENSION_WINDOW_SECONDS {
+            panic_with_error!(&env, Error::ExtensionWindowTooLarge);
+        }
+        // Validate that the end time is representable before opening the auction.
+        checked_end_time(&env, start_time, duration);
         env.storage()
             .instance()
             .set(&DataKey::StartTime, &start_time);
@@ -219,9 +243,7 @@ impl EnglishAuctionContract {
         let now = env.ledger().timestamp();
         let start_time: u64 = env.storage().instance().get(&DataKey::StartTime).unwrap();
         let duration: u64 = env.storage().instance().get(&DataKey::Duration).unwrap();
-        let end_time = start_time
-            .checked_add(duration)
-            .unwrap_or_else(|| panic_with_error!(&env, Error::TimeOverflow));
+        let end_time = checked_end_time(&env, start_time, duration);
         if now > end_time {
             panic_with_error!(&env, Error::AuctionHasEnded);
         }
@@ -295,12 +317,17 @@ impl EnglishAuctionContract {
             .unwrap_or(0);
 
         if extension_window > 0 && end_time - now <= extension_window {
-            let new_end_time = end_time
-                .checked_add(extension_window)
-                .unwrap_or_else(|| panic_with_error!(&env, Error::TimeOverflow));
-            let new_duration = new_end_time
-                .checked_sub(start_time)
-                .unwrap_or_else(|| panic_with_error!(&env, Error::TimeOverflow));
+            if extension_window > MAX_EXTENSION_WINDOW_SECONDS {
+                panic_with_error!(&env, Error::ExtensionWindowTooLarge);
+            }
+            let new_end_time = match end_time.checked_add(extension_window) {
+                Some(new_end_time) => new_end_time,
+                None => panic_with_error!(&env, Error::EndTimeOverflow),
+            };
+            let new_duration = new_end_time - start_time;
+            if new_duration > MAX_DURATION_SECONDS {
+                panic_with_error!(&env, Error::DurationTooLarge);
+            }
             env.storage()
                 .instance()
                 .set(&DataKey::Duration, &new_duration);
@@ -323,9 +350,7 @@ impl EnglishAuctionContract {
         let now = env.ledger().timestamp();
         let start_time: u64 = env.storage().instance().get(&DataKey::StartTime).unwrap();
         let duration: u64 = env.storage().instance().get(&DataKey::Duration).unwrap();
-        let end_time = start_time
-            .checked_add(duration)
-            .unwrap_or_else(|| panic_with_error!(&env, Error::TimeOverflow));
+        let end_time = checked_end_time(&env, start_time, duration);
         if now <= end_time {
             panic_with_error!(&env, Error::AuctionHasNotEnded);
         }
@@ -418,12 +443,12 @@ impl EnglishAuctionContract {
     }
 
     /// Get the current auction end time (start + duration).
+    ///
+    /// Panics with [`Error::EndTimeOverflow`] if the sum overflows `u64`.
     pub fn get_end_time(env: Env) -> u64 {
         let start_time: u64 = env.storage().instance().get(&DataKey::StartTime).unwrap();
         let duration: u64 = env.storage().instance().get(&DataKey::Duration).unwrap();
-        start_time
-            .checked_add(duration)
-            .unwrap_or_else(|| panic_with_error!(&env, Error::TimeOverflow))
+        checked_end_time(&env, start_time, duration)
     }
 
     /// Get the minimum bid increment in basis points.

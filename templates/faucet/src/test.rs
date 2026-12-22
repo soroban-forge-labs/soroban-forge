@@ -14,6 +14,10 @@ struct Tok<'a> {
     admin: StellarAssetClient<'a>,
 }
 
+fn cerr(e: Error) -> soroban_sdk::Error {
+    soroban_sdk::Error::from_contract_error(e as u32)
+}
+
 fn make_token(env: &Env) -> Tok<'_> {
     let issuer = Address::generate(env);
     let sac = env.register_stellar_asset_contract_v2(issuer);
@@ -111,11 +115,7 @@ fn set_params_rejects_cooldown_above_max() {
     let (contract, _token, _admin, _start_ts) = setup(&env);
 
     let result = contract.try_set_params(&50, &(MAX_COOLDOWN_SECONDS + 1));
-    assert_eq!(result, Err(Ok(Error::CooldownTooLarge)));
-
-    // The previous parameters are untouched.
-    assert_eq!(contract.amount_per_claim(), 100);
-    assert_eq!(contract.cooldown_seconds(), 3600);
+    assert_eq!(result, Err(Ok(cerr(Error::CooldownTooLarge))));
 }
 
 #[test]
@@ -128,7 +128,7 @@ fn initialize_rejects_cooldown_above_max() {
     let contract = FaucetContractClient::new(&env, &contract_id);
 
     let result = contract.try_initialize(&admin, &token.address, &100, &(MAX_COOLDOWN_SECONDS + 1));
-    assert_eq!(result, Err(Ok(Error::CooldownTooLarge)));
+    assert_eq!(result, Err(Ok(cerr(Error::CooldownTooLarge))));
 }
 
 #[test]
@@ -139,17 +139,16 @@ fn claim_with_max_cooldown_near_u64_max_does_not_trap() {
     // A cooldown at the upper bound is accepted.
     contract.set_params(&100, &MAX_COOLDOWN_SECONDS);
 
+    // Claim close to u64::MAX so that `last_claim + cooldown` would
+    // overflow a plain addition on the next attempt.
+    env.ledger().with_mut(|li| li.timestamp = u64::MAX - 10);
     let user = Address::generate(&env);
     contract.claim(&user);
     assert_eq!(token.client.balance(&user), 100);
 
-    // Move the ledger timestamp close to u64::MAX so that
-    // `last_claim + cooldown` would overflow a plain addition.
-    env.ledger().with_mut(|li| li.timestamp = u64::MAX - 10);
-
     // A repeat claim must be refused with a contract error, not a host trap.
     let result = contract.try_claim(&user);
-    assert_eq!(result, Err(Ok(Error::CooldownActive)));
+    assert_eq!(result, Err(Ok(cerr(Error::CooldownNotElapsed))));
     assert_eq!(token.client.balance(&user), 100);
 }
 

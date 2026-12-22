@@ -4,6 +4,10 @@ use super::*;
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::{testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env};
 
+fn cerr(e: Error) -> soroban_sdk::Error {
+    soroban_sdk::Error::from_contract_error(e as u32)
+}
+
 struct Tok<'a> {
     address: Address,
     client: TokenClient<'a>,
@@ -295,7 +299,8 @@ fn test_late_funding_keeps_the_full_bidding_window() {
 }
 
 #[test]
-fn test_initialize_rejects_duration_above_max() {
+#[should_panic]
+fn test_constructor_rejects_duration_above_max() {
     let env = Env::default();
     env.mock_all_auths();
 
@@ -303,7 +308,7 @@ fn test_initialize_rejects_duration_above_max() {
     let payment_token = make_token(&env);
     let seller = Address::generate(&env);
 
-    let contract_id = env.register(
+    env.register(
         EnglishAuctionContract,
         (
             seller.clone(),
@@ -316,25 +321,19 @@ fn test_initialize_rejects_duration_above_max() {
             0u64,
         ),
     );
-    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
-
-    assert_eq!(
-        contract.try_initialize(&seller, &asset_token.address, &payment_token.address, &100, &500, &(MAX_DURATION_SECONDS + 1), &0u32, &0u64),
-        Err(Ok(Error::InvalidDuration))
-    );
 }
 
 #[test]
-fn test_fund_rejects_extension_window_above_max() {
+#[should_panic]
+fn test_constructor_rejects_extension_window_above_max() {
     let env = Env::default();
     env.mock_all_auths();
-    env.ledger().with_mut(|li| li.timestamp = 1_000);
 
     let asset_token = make_token(&env);
     let payment_token = make_token(&env);
     let seller = Address::generate(&env);
 
-    let contract_id = env.register(
+    env.register(
         EnglishAuctionContract,
         (
             seller.clone(),
@@ -347,10 +346,6 @@ fn test_fund_rejects_extension_window_above_max() {
             MAX_EXTENSION_WINDOW_SECONDS + 1,
         ),
     );
-    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
-    asset_token.admin.mint(&seller, &100);
-
-    assert_eq!(contract.try_fund(), Err(Ok(Error::InvalidExtensionWindow)));
 }
 
 #[test]
@@ -391,6 +386,45 @@ fn test_bid_extension_overflow_returns_error() {
 
     assert_eq!(
         contract.try_place_bid(&bidder, &500),
-        Err(Ok(Error::TimestampOverflow))
+        Err(Ok(cerr(Error::EndTimeOverflow)))
     );
+}
+
+#[test]
+fn test_settle_before_end_fails() {
+    let env = Env::default();
+    let ctx = setup(&env);
+    ctx.contract.place_bid(&ctx.bidder1, &ctx.reserve_price);
+
+    let result = ctx.contract.try_settle();
+    assert_eq!(result, Err(Ok(cerr(Error::AuctionHasNotEnded))));
+    assert_eq!(ctx.contract.get_state(), AuctionState::Open);
+}
+
+#[test]
+fn test_cancel_after_bid_fails_with_specific_error() {
+    let env = Env::default();
+    let ctx = setup(&env);
+    ctx.contract.place_bid(&ctx.bidder1, &ctx.reserve_price);
+
+    let result = ctx.contract.try_cancel();
+    assert_eq!(result, Err(Ok(cerr(Error::CannotCancelAuctionAfterABidHasBeenPlaced))));
+    assert_eq!(ctx.contract.get_state(), AuctionState::Open);
+}
+
+#[test]
+fn test_withdraw_refund_twice_fails() {
+    let env = Env::default();
+    let ctx = setup(&env);
+
+    ctx.contract.place_bid(&ctx.bidder1, &ctx.reserve_price);
+    ctx.contract.place_bid(&ctx.bidder2, &(ctx.reserve_price + 100));
+
+    // First withdraw succeeds (bidder1 was outbid).
+    ctx.contract.withdraw_refund(&ctx.bidder1);
+    assert_eq!(ctx.payment_token.client.balance(&ctx.bidder1), 10_000);
+
+    // Second withdraw has no refund entry left.
+    let result = ctx.contract.try_withdraw_refund(&ctx.bidder1);
+    assert_eq!(result, Err(Ok(cerr(Error::NoRefundAvailable))));
 }

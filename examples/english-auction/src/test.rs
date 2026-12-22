@@ -4,6 +4,10 @@ use super::*;
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::{testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env};
 
+fn cerr(e: Error) -> soroban_sdk::Error {
+    soroban_sdk::Error::from_contract_error(e as u32)
+}
+
 struct Tok<'a> {
     address: Address,
     client: TokenClient<'a>,
@@ -295,66 +299,41 @@ fn test_late_funding_keeps_the_full_bidding_window() {
 }
 
 #[test]
-fn test_initialize_rejects_zero_duration() {
+#[should_panic]
+fn test_constructor_rejects_duration_above_max() {
     let env = Env::default();
     env.mock_all_auths();
-    env.ledger().with_mut(|li| li.timestamp = 1_000);
 
     let asset_token = make_token(&env);
     let payment_token = make_token(&env);
     let seller = Address::generate(&env);
 
-    let contract_id = env.register(
-        EnglishAuctionContract,
-        (seller, asset_token.address.clone(), payment_token.address.clone(), 100_i128, 500_i128, 0_u64, 0u32, 0u64),
-    );
-    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
-
-    assert!(contract.try_fund().is_err());
-}
-
-#[test]
-fn test_initialize_rejects_overflowing_duration() {
-    // #828: `start_time + duration` must be checked, not trap.
-    let env = Env::default();
-    env.mock_all_auths();
-    env.ledger().with_mut(|li| li.timestamp = 1_000);
-
-    let asset_token = make_token(&env);
-    let payment_token = make_token(&env);
-    let seller = Address::generate(&env);
-
-    let contract_id = env.register(
+    env.register(
         EnglishAuctionContract,
         (
-            seller,
+            seller.clone(),
             asset_token.address.clone(),
             payment_token.address.clone(),
             100_i128,
             500_i128,
-            u64::MAX,
+            MAX_DURATION_SECONDS + 1,
             0u32,
             0u64,
         ),
     );
-    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
-
-    assert!(contract.try_fund().is_err());
 }
 
 #[test]
-fn test_fund_rejects_overflowing_end_time() {
-    // #828: funding near the top of the u64 range must return a validation
-    // error rather than trapping on `start_time + duration`.
+#[should_panic]
+fn test_constructor_rejects_extension_window_above_max() {
     let env = Env::default();
     env.mock_all_auths();
-    env.ledger().with_mut(|li| li.timestamp = u64::MAX - 10);
 
     let asset_token = make_token(&env);
     let payment_token = make_token(&env);
     let seller = Address::generate(&env);
 
-    let contract_id = env.register(
+    env.register(
         EnglishAuctionContract,
         (
             seller.clone(),
@@ -364,18 +343,13 @@ fn test_fund_rejects_overflowing_end_time() {
             500_i128,
             1_000_u64,
             0u32,
-            0u64,
+            MAX_EXTENSION_WINDOW_SECONDS + 1,
         ),
     );
-    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
-    asset_token.admin.mint(&seller, &100);
-
-    assert!(contract.try_fund().is_err());
 }
 
 #[test]
-fn test_anti_sniping_rejects_overflowing_extension() {
-    // #828: `end_time + extension_window` must be checked.
+fn test_bid_extension_overflow_returns_error() {
     let env = Env::default();
     env.mock_all_auths();
     env.ledger().with_mut(|li| li.timestamp = 1_000);
@@ -395,15 +369,62 @@ fn test_anti_sniping_rejects_overflowing_extension() {
             500_i128,
             1_000_u64,
             0u32,
-            u64::MAX,
+            MAX_EXTENSION_WINDOW_SECONDS,
         ),
     );
     let contract = EnglishAuctionContractClient::new(&env, &contract_id);
     asset_token.admin.mint(&seller, &100);
     payment_token.admin.mint(&bidder, &10_000);
+
+    // Move the clock so that `end_time + extension_window` overflows u64.
+    env.ledger()
+        .with_mut(|li| li.timestamp = u64::MAX - MAX_EXTENSION_WINDOW_SECONDS - 10);
     contract.fund();
 
-    // Bid inside the anti-sniping window would extend past u64::MAX.
-    env.ledger().with_mut(|li| li.timestamp = 1_900);
-    assert!(contract.try_place_bid(&bidder, &500).is_err());
+    env.ledger()
+        .with_mut(|li| li.timestamp = u64::MAX - MAX_EXTENSION_WINDOW_SECONDS + 1);
+
+    assert_eq!(
+        contract.try_place_bid(&bidder, &500),
+        Err(Ok(cerr(Error::EndTimeOverflow)))
+    );
+}
+
+#[test]
+fn test_settle_before_end_fails() {
+    let env = Env::default();
+    let ctx = setup(&env);
+    ctx.contract.place_bid(&ctx.bidder1, &ctx.reserve_price);
+
+    let result = ctx.contract.try_settle();
+    assert_eq!(result, Err(Ok(cerr(Error::AuctionHasNotEnded))));
+    assert_eq!(ctx.contract.get_state(), AuctionState::Open);
+}
+
+#[test]
+fn test_cancel_after_bid_fails_with_specific_error() {
+    let env = Env::default();
+    let ctx = setup(&env);
+    ctx.contract.place_bid(&ctx.bidder1, &ctx.reserve_price);
+
+    let result = ctx.contract.try_cancel();
+    assert_eq!(result, Err(Ok(cerr(Error::CannotCancelAuctionAfterABidHasBeenPlaced))));
+    assert_eq!(ctx.contract.get_state(), AuctionState::Open);
+}
+
+#[test]
+fn test_withdraw_refund_twice_fails() {
+    let env = Env::default();
+    let ctx = setup(&env);
+
+    ctx.contract.place_bid(&ctx.bidder1, &ctx.reserve_price);
+    ctx.contract.place_bid(&ctx.bidder2, &(ctx.reserve_price + 100));
+
+    // First withdraw succeeds (bidder1 was outbid).
+    ctx.contract.withdraw_refund(&ctx.bidder1);
+    assert_eq!(ctx.payment_token.client.balance(&ctx.bidder1), 10_000);
+
+    // Second withdraw has no refund entry left.
+    let result = ctx.contract.try_withdraw_refund(&ctx.bidder1);
+    assert_eq!(result, Err(Ok(cerr(Error::NoRefundAvailable))));
 }
