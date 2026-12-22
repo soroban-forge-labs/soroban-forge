@@ -1,7 +1,7 @@
 use super::*;
-use soroban_sdk::testutils::{Address as _, Events as _, Ledger};
+use soroban_sdk::testutils::{Address as _, Events as _, Ledger, MockAuth, MockAuthInvoke};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
-use soroban_sdk::{Address, Env, Symbol, TryFromVal};
+use soroban_sdk::{symbol_short, Address, Env, IntoVal, Symbol, TryFromVal};
 
 /// Decode the last published event into (name, topic address, data).
 fn last_event(env: &Env) -> (Symbol, Address, i128) {
@@ -48,6 +48,58 @@ fn setup(env: &Env) -> Setup<'_> {
 
 fn advance_past_deadline(env: &Env) {
     env.ledger().with_mut(|li| li.timestamp = DEADLINE + 1);
+}
+
+#[test]
+fn records_auth_for_pledge_claim_and_refund() {
+    let env = Env::default();
+    let s = setup(&env);
+    let backer = Address::generate(&env);
+    s.token_admin.mint(&backer, &TARGET);
+
+    s.campaign.pledge(&backer, &TARGET);
+    assert_eq!(env.auths()[0].0, backer);
+    assert_eq!(env.auths()[0].1.function, soroban_sdk::testutils::AuthorizedFunction::Contract((
+        s.campaign.address.clone(), symbol_short!("pledge"), (&backer, &TARGET).into_val(&env),
+    )));
+
+    advance_past_deadline(&env);
+    s.campaign.claim();
+    assert_eq!(env.auths()[0].0, s.owner);
+    assert_eq!(env.auths()[0].1.function, soroban_sdk::testutils::AuthorizedFunction::Contract((
+        s.campaign.address.clone(), symbol_short!("claim"), ().into_val(&env),
+    )));
+
+    let env = Env::default();
+    let s = setup(&env);
+    let backer = Address::generate(&env);
+    s.token_admin.mint(&backer, &100);
+    s.campaign.pledge(&backer, &100);
+    advance_past_deadline(&env);
+    s.campaign.refund(&backer);
+    assert_eq!(env.auths()[0].0, backer);
+    assert_eq!(env.auths()[0].1.function, soroban_sdk::testutils::AuthorizedFunction::Contract((
+        s.campaign.address.clone(), symbol_short!("refund"), (&backer,).into_val(&env),
+    )));
+}
+
+#[test]
+fn wrong_signer_cannot_pledge() {
+    let env = Env::default();
+    let s = setup(&env);
+    let backer = Address::generate(&env);
+    let stranger = Address::generate(&env);
+    s.token_admin.mint(&backer, &100);
+    env.mock_auths(&[MockAuth {
+        address: &stranger,
+        invoke: &MockAuthInvoke {
+            contract: &s.campaign.address,
+            fn_name: "pledge",
+            args: (&backer, 100_i128).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(s.campaign.try_pledge(&backer, &100).is_err());
 }
 
 #[test]
