@@ -222,19 +222,23 @@ impl WrappedAssetContract {
         }
 
         let underlying: Address = env.storage().instance().get(&DataKey::Underlying).unwrap();
+        // Check for overflow before moving any tokens.
+        let balance = read_balance(&env, &from);
+        let new_balance = match balance.checked_add(amount) {
+            Some(value) => value,
+            None => panic_with_error!(&env, Error::Overflow),
+        };
+
+        let total_supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap();
+        let new_total = match total_supply.checked_add(amount) {
+            Some(value) => value,
+            None => panic_with_error!(&env, Error::Overflow),
+        };
+
         let client = token::Client::new(&env, &underlying);
         client.transfer(&from, &env.current_contract_address(), &amount);
 
-        let balance = read_balance(&env, &from);
-        let new_balance = balance
-            .checked_add(amount)
-            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
         write_balance(&env, &from, new_balance);
-
-        let total_supply: i128 = env.storage().instance().get(&DataKey::TotalSupply).unwrap();
-        let new_total = total_supply
-            .checked_add(amount)
-            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
         env.storage()
             .instance()
             .set(&DataKey::TotalSupply, &new_total);
@@ -318,10 +322,7 @@ impl TokenInterface for WrappedAssetContract {
         }
         write_balance(&env, &from, from_bal - amount);
         let to_bal = read_balance(&env, &to);
-        let new_to_bal = to_bal
-            .checked_add(amount)
-            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
-        write_balance(&env, &to, new_to_bal);
+        write_balance(&env, &to, to_bal + amount);
         Transfer { from, to, amount }.publish(&env);
     }
 
@@ -338,10 +339,7 @@ impl TokenInterface for WrappedAssetContract {
         }
         write_balance(&env, &from, from_bal - amount);
         let to_bal = read_balance(&env, &to);
-        let new_to_bal = to_bal
-            .checked_add(amount)
-            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
-        write_balance(&env, &to, new_to_bal);
+        write_balance(&env, &to, to_bal + amount);
         Transfer { from, to, amount }.publish(&env);
     }
 

@@ -4,9 +4,36 @@ use soroban_sdk::{
     symbol_short, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal, Symbol,
     TryFromVal, Val, Vec,
 };
+
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
 /// Decode the last published event into (name, party_a, party_b, data values).
 fn last_event(env: &Env) -> (Symbol, Address, Address, Vec<Val>) {
-    let events = env.events().all();
+    let events = all_events(&env);
     let (_contract, topics, data) = events.iter().last().unwrap();
     let name = Symbol::try_from_val(env, &topics.get(0).unwrap()).unwrap();
     let party_a = Address::try_from_val(env, &topics.get(1).unwrap()).unwrap();
@@ -107,12 +134,6 @@ fn successful_two_party_swap() {
         &50,
     );
 
-    // Alice: 900 A, 50 B. Bob: 100 A, 450 B.
-    assert_eq!(token_a.client.balance(&alice), 900);
-    assert_eq!(token_b.client.balance(&alice), 50);
-    assert_eq!(token_a.client.balance(&bob), 100);
-    assert_eq!(token_b.client.balance(&bob), 450);
-
     // The swap publishes a single event with both parties as topics.
     let (name, party_a, party_b, data) = last_event(&env);
     assert_eq!(name, Symbol::new(&env, "swap"));
@@ -128,6 +149,12 @@ fn successful_two_party_swap() {
     );
     assert_eq!(i128::try_from_val(&env, &data.get(2).unwrap()).unwrap(), 100);
     assert_eq!(i128::try_from_val(&env, &data.get(3).unwrap()).unwrap(), 50);
+
+    // Alice: 900 A, 50 B. Bob: 100 A, 450 B.
+    assert_eq!(token_a.client.balance(&alice), 900);
+    assert_eq!(token_b.client.balance(&alice), 50);
+    assert_eq!(token_a.client.balance(&bob), 100);
+    assert_eq!(token_b.client.balance(&bob), 450);
 }
 
 #[test]

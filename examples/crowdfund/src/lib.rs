@@ -151,18 +151,18 @@ impl CrowdfundContract {
             panic_with_error!(&env, Error::DeadlinePassed);
         }
 
-        token::Client::new(&env, &token_address(&env)).transfer(
-            &from,
-            &env.current_contract_address(),
-            &amount,
-        );
-
+        // Check for overflow before moving any tokens.
         let new_pledge = pledge_of(&env, &from)
             .checked_add(amount)
             .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
         let new_total = total_pledged(&env)
             .checked_add(amount)
             .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
+        token::Client::new(&env, &token_address(&env)).transfer(
+            &from,
+            &env.current_contract_address(),
+            &amount,
+        );
         let key = DataKey::Pledge(from.clone());
         env.storage().persistent().set(&key, &new_pledge);
         env.storage()

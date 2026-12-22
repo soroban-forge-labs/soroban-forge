@@ -3,6 +3,33 @@ use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _};
 use soroban_sdk::token::{Client as TokenClient, StellarAssetClient};
 use soroban_sdk::{symbol_short, vec, Address, Env, IntoVal};
 
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
+
 /// What `setup` mints to each of Alice and Bob, so they can deposit.
 const USER_FUNDS: i128 = 10_000_000_000;
 
@@ -127,14 +154,14 @@ fn distribute_with_no_stakers_rejects_without_side_effects() {
     let (staking, token, admin, alice, _bob) = setup(&env);
     let admin_balance = token.balance(&admin);
     let contract_balance = token.balance(&staking.address);
-    let events = env.events().all();
+    let events = all_events(&env);
 
     assert_eq!(
         staking.try_distribute(&500),
         Err(Ok(Error::NoStakers.into()))
     );
 
-    assert_eq!(env.events().all(), events);
+    assert_eq!(all_events(&env), events);
     assert_eq!(token.balance(&admin), admin_balance);
     assert_eq!(token.balance(&staking.address), contract_balance);
     assert_eq!(staking.get_total_staked(), 0);
@@ -152,14 +179,14 @@ fn distribute_after_last_withdrawal_rejects_without_side_effects() {
     let accumulator = staking.get_acc_reward_per_share();
     let admin_balance = token.balance(&admin);
     let contract_balance = token.balance(&staking.address);
-    let events = env.events().all();
+    let events = all_events(&env);
 
     assert_eq!(
         staking.try_distribute(&500),
         Err(Ok(Error::NoStakers.into()))
     );
 
-    assert_eq!(env.events().all(), events);
+    assert_eq!(all_events(&env), events);
     assert_eq!(token.balance(&admin), admin_balance);
     assert_eq!(token.balance(&staking.address), contract_balance);
     assert_eq!(staking.get_total_staked(), 0);
@@ -696,7 +723,7 @@ fn admin_handover_publishes_contractevents() {
         (symbol_short!("adm_prop"), admin.clone()).into_val(&env),
         alice.clone().into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 
     staking.cancel_admin_proposal();
     let expected = (
@@ -704,7 +731,7 @@ fn admin_handover_publishes_contractevents() {
         (symbol_short!("adm_canc"), admin.clone()).into_val(&env),
         alice.clone().into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 
     staking.propose_admin(&alice);
     staking.accept_admin();
@@ -713,5 +740,5 @@ fn admin_handover_publishes_contractevents() {
         (symbol_short!("adm_acc"), admin).into_val(&env),
         alice.into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 }

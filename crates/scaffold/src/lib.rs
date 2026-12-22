@@ -1821,7 +1821,7 @@ default = "MYT"
         assert_eq!(gitignore, "target/\n");
 
         let toolchain = std::fs::read_to_string(dest.join("rust-toolchain.toml")).unwrap();
-        assert!(toolchain.contains("channel = \"1.84\""));
+        assert!(toolchain.contains("channel = \"1.93\""));
         assert!(toolchain.contains("wasm32v1-none"));
     }
 

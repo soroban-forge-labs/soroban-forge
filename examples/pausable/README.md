@@ -34,22 +34,6 @@ pub fn do_something(env: Env) -> Result<(), Error> {
 Note that `reset` is admin-only *and* guarded: the pause check runs first, so a
 paused contract stays frozen even for the admin.
 
-## Events
-
-Every state change emits a `#[contractevent]` event, so indexers and off-chain
-monitors can follow the contract without polling:
-
-| event | topics | data |
-|-------|--------|------|
-| `Paused` | `("paused",)` | `admin: Address` |
-| `Unpaused` | `("unpaused",)` | `admin: Address` |
-| `Incremented` | `("incremented",)` | `by: i128`, `count: i128` |
-| `Reset` | `("reset",)` | `admin: Address` |
-
-`Incremented` carries both the delta and the new `count`, so a consumer can
-reconstruct state from events alone. `Paused`, `Unpaused` and `Reset` record
-the admin address that triggered them.
-
 ## Commands
 
 ```sh

@@ -639,6 +639,29 @@ fn winners_can_still_claim_after_the_deadline() {
     assert_eq!(s.market.claim(&alice), 1_000);
 }
 
+#[test]
+fn claim_with_large_stakes_does_not_overflow() {
+    let env = Env::default();
+    let s = setup(&env);
+
+    // Each pool fits comfortably in an i128, but stake * total_pool does not:
+    // 2^70 * 2^71 = 2^141 > i128::MAX. The payout must be computed with
+    // checked arithmetic rather than wrapping or panicking.
+    let big: i128 = 1_i128 << 70;
+    let alice = staker(&env, &s, YES, big);
+    let bob = staker(&env, &s, NO, big);
+
+    close_betting(&env);
+    s.market.resolve(&s.oracle, &YES);
+
+    // alice's stake is the whole winning pool, so she takes the entire pool
+    // back: 2^70 * 2^71 / 2^70 = 2^71.
+    assert_eq!(s.market.claim(&alice), big * 2);
+    assert_eq!(s.token.balance(&alice), big * 2);
+    assert_eq!(s.token.balance(&bob), 0);
+    assert_eq!(s.token.balance(&s.market.address), 0);
+}
+
 // --- events ---
 
 /// Assert that the market's only event from the last call has these topics
@@ -653,7 +676,7 @@ fn assert_market_event(env: &Env, s: &Setup, topics: impl IntoVal<Env, Vec<Val>>
 }
 
 #[test]
-fn stake_resolve_and_claim_publish_contractevents() {
+fn stake_publishes_contractevent() {
     let env = Env::default();
     let s = setup(&env);
 
@@ -665,6 +688,22 @@ fn stake_resolve_and_claim_publish_contractevents() {
         600_i128.into_val(&env),
     );
 
+    // The NO side publishes the same topic shape with the outcome flipped.
+    let bob = staker(&env, &s, NO, 400);
+    assert_market_event(
+        &env,
+        &s,
+        (symbol_short!("stake"), bob.clone(), NO),
+        400_i128.into_val(&env),
+    );
+}
+
+#[test]
+fn resolve_publishes_contractevent() {
+    let env = Env::default();
+    let s = setup(&env);
+    staker(&env, &s, YES, 600);
+
     close_betting(&env);
     s.market.resolve(&s.oracle, &YES);
     assert_market_event(
@@ -673,13 +712,24 @@ fn stake_resolve_and_claim_publish_contractevents() {
         (symbol_short!("resolve"), s.oracle.clone()),
         YES.into_val(&env),
     );
+}
+
+#[test]
+fn claim_publishes_contractevent() {
+    let env = Env::default();
+    let s = setup(&env);
+
+    let alice = staker(&env, &s, YES, 600);
+    staker(&env, &s, NO, 400);
+    close_betting(&env);
+    s.market.resolve(&s.oracle, &YES);
 
     s.market.claim(&alice);
     assert_market_event(
         &env,
         &s,
         (symbol_short!("claim"), alice.clone()),
-        600_i128.into_val(&env),
+        1_000_i128.into_val(&env),
     );
 }
 

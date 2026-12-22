@@ -8,6 +8,33 @@ use soroban_sdk::{
     testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal,
 };
 
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
+
 fn assert_signer(env: &Env, expected: &Address) {
     assert!(env.auths().iter().any(|(address, _)| address == expected));
 }
@@ -127,10 +154,12 @@ fn full_release_after_end() {
     assert_eq!(contract.get_claimable_amount(), 100_000);
 
     let claimed = contract.claim();
+    // Events cover only the latest top-level call, so count them now.
+    let published = env.events().all().filter_by_contract(&contract.address).events().len();
     assert_eq!(claimed, 100_000);
     assert_eq!(token.client.balance(&beneficiary), 100_000);
     // fund + claim events published so far.
-    assert_eq!(env.events().all().len(), 2);
+    assert_eq!(published, 1);
 }
 
 #[test]
@@ -206,10 +235,12 @@ fn admin_can_revoke_unvested_tokens() {
 
     env.ledger().with_mut(|li| li.timestamp = start_ts + 3000);
     let revoked = contract.revoke();
+    // Events cover only the latest top-level call, so count them now.
+    let published = env.events().all().filter_by_contract(&contract.address).events().len();
     assert_eq!(revoked, 50_000);
     assert_eq!(token.client.balance(&admin), 50_000);
     // fund + revoke events published so far.
-    assert_eq!(env.events().all().len(), 2);
+    assert_eq!(published, 1);
 
     let claimed = contract.claim();
     assert_eq!(claimed, 50_000);
@@ -285,13 +316,13 @@ fn admin_handover_propose_and_accept() {
     let (contract, _token, admin, _b, _ts) = setup(&env);
     let new_admin = Address::generate(&env);
     contract.propose_admin(&new_admin);
+    assert_eq!(env.events().all().filter_by_contract(&contract.address).events().len(), 1);
     assert_eq!(contract.pending_admin(), Some(new_admin.clone()));
     assert_eq!(contract.admin(), admin);
-    assert_eq!(env.events().all().len(), 1);
     contract.accept_admin();
+    assert_eq!(env.events().all().filter_by_contract(&contract.address).events().len(), 1);
     assert_eq!(contract.admin(), new_admin);
     assert_eq!(contract.pending_admin(), None);
-    assert_eq!(env.events().all().len(), 1);
 }
 
 #[test]

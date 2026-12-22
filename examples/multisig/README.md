@@ -22,6 +22,12 @@ in mind.
 > **Warning**: account contracts guard real funds and require rigorous review.
 > This template is a learning/starting point, not an audited wallet.
 
+## Events
+
+- `rotate` — published when `rotate_signers` replaces the signer set and threshold. Data: `(new_signer_count, new_threshold)`.
+- `thresh` — published when `set_threshold` updates the signature threshold. Data: `new_threshold`.
+- `admin` — published when `set_admin_threshold` updates the admin threshold. Data: `new_admin_threshold`.
+
 ## Develop
 
 ```sh
@@ -40,3 +46,7 @@ stellar contract deploy \
   --network testnet \
   -- --signers '["<HEX_PUBKEY_1>","<HEX_PUBKEY_2>","<HEX_PUBKEY_3>"]' --threshold 2
 ```
+
+## Security
+
+This template is a starting point, not audited code. See [security-considerations.md](https://github.com/soroban-forge-labs/soroban-forge/blob/main/docs/security-considerations.md) for what it does and does not protect against.

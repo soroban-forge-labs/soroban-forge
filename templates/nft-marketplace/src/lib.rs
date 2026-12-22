@@ -74,6 +74,22 @@ pub struct AdminAccepted {
     pub new_admin: Address,
 }
 
+/// Emitted when the admin changes the fee. Topics: ("fee",); data: [old_fee_bps, new_fee_bps].
+#[contractevent(topics = ["fee"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FeeUpdated {
+    pub old_fee_bps: u32,
+    pub new_fee_bps: u32,
+}
+
+/// Emitted when the admin changes the treasury. Topics: ("treasury",); data: [old, new].
+#[contractevent(topics = ["treasury"], data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TreasuryUpdated {
+    pub old_treasury: Address,
+    pub new_treasury: Address,
+}
+
 /// Emitted when an NFT is listed. Topics: ("list", seller); data: [nft_contract, token_id, price].
 #[contractevent(topics = ["list"], data_format = "vec")]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -230,9 +246,15 @@ impl NftMarketplaceContract {
         let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
         admin.require_auth();
         extend_instance_ttl(&env);
+        let old_treasury: Address = env.storage().instance().get(&DataKey::Treasury).unwrap();
         env.storage()
             .instance()
             .set(&DataKey::Treasury, &new_treasury);
+        TreasuryUpdated {
+            old_treasury,
+            new_treasury,
+        }
+        .publish(&env);
     }
 
     /// Update the protocol fee basis points for FUTURE listings (max
@@ -246,7 +268,13 @@ impl NftMarketplaceContract {
         if new_fee_bps > MAX_FEE_BPS {
             panic_with_error!(&env, Error::InvalidFee);
         }
+        let old_fee_bps: u32 = env.storage().instance().get(&DataKey::FeeBps).unwrap();
         env.storage().instance().set(&DataKey::FeeBps, &new_fee_bps);
+        FeeUpdated {
+            old_fee_bps,
+            new_fee_bps,
+        }
+        .publish(&env);
     }
 
     /// List an NFT for sale.

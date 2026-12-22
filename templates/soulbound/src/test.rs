@@ -1,6 +1,7 @@
 use super::*;
+use soroban_sdk::testutils::{AuthorizedFunction};
 use soroban_sdk::testutils::storage::Instance as _;
-use soroban_sdk::testutils::{Address as _, AuthorizedFunction, Ledger};
+use soroban_sdk::testutils::{Address as _, Ledger};
 use soroban_sdk::{symbol_short, Address, Env, IntoVal, String};
 
 /// Non-Result entrypoints report failures as raw contract error codes.
@@ -46,7 +47,7 @@ fn mint_and_owner_of() {
                 == AuthorizedFunction::Contract((
                     sbt.address.clone(),
                     symbol_short!("mint"),
-                    (&alice, &101u32, &uri).into_val(&env),
+                    (&alice, &101_u32, &uri).into_val(&env),
                 ))
     }));
 

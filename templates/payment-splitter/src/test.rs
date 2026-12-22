@@ -221,6 +221,26 @@ fn second_initialize_cannot_rewrite_payees_or_reset_deposits() {
 }
 
 #[test]
+fn large_shares_and_totals_overflow_is_reported_as_contract_error() {
+    let env = Env::default();
+    // Two payees with huge share counts: their product with a large total
+    // exceeds i128::MAX, so plain arithmetic would overflow before dividing.
+    // Half of u32::MAX each, so the share total itself still fits in a u32.
+    let big_share = u32::MAX / 2;
+    let f = setup(&env, &[big_share, big_share], i128::MAX);
+
+    let deposit = i128::MAX / 2;
+    f.contract.deposit(&f.funder, &deposit);
+
+    let payee = f.payees.get_unchecked(0);
+    let result = f.contract.try_releasable(&payee);
+    assert_eq!(result, Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32))));
+
+    let release_result = f.contract.try_release(&payee);
+    assert_eq!(release_result, Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32))));
+}
+
+#[test]
 fn storage_ttl_extended_on_state_changes_and_past_default_ttl() {
     let env = Env::default();
     let f = setup(&env, &[50, 50], 1_000);

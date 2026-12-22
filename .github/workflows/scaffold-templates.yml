@@ -104,10 +104,16 @@ jobs:
           test_dir=$(mktemp -d)
           cp -a "examples/${{ matrix.template }}/." "$test_dir/"
           rm -rf "$test_dir/tests"
-          bin/soroban-forge test-init --path "$test_dir"
-          if [[ -f "$test_dir/tests/forge_init_once.rs" ]]; then
-            cargo +stable test --manifest-path "$test_dir/Cargo.toml" --test forge_init_once
+          # Multi-contract workspaces (e.g. cross-contract) need `--contract`.
+          contracts=$(cargo +stable metadata --manifest-path "$test_dir/Cargo.toml" --no-deps --format-version 1 | jq -r '.packages[].name')
+          if [[ $(wc -l <<<"$contracts") -gt 1 ]]; then
+            for c in $contracts; do bin/soroban-forge test-init --path "$test_dir" --contract "$c"; done
+          else
+            bin/soroban-forge test-init --path "$test_dir"
           fi
+          find "$test_dir" -name forge_init_once.rs -path '*/tests/*' | while read -r f; do
+            cargo +stable test --manifest-path "$(dirname "$(dirname "$f")")/Cargo.toml" --test forge_init_once || exit 1
+          done
       - name: cargo test
         working-directory: examples/${{ matrix.template }}
         run: cargo +stable test

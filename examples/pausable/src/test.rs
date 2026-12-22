@@ -1,7 +1,44 @@
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
-use soroban_sdk::testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke};
-use soroban_sdk::{Address, Env, IntoVal};
+use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke};
+use soroban_sdk::{symbol_short, Address, Env, IntoVal, Symbol, TryIntoVal};
+
+/// Asserts the last event published by `contract` is exactly `expected`.
+#[allow(dead_code)]
+fn assert_last_event_is(env: &Env, contract: &Address, expected: &impl soroban_sdk::Event) {
+    use soroban_sdk::testutils::Events as _;
+    let events = env.events().all().filter_by_contract(contract);
+    let last = events.events().last().cloned().expect("expected at least one event");
+    assert_eq!(last, expected.to_xdr(env, contract));
+}
+
+
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
 
 fn setup(env: &Env) -> (PausableContractClient<'_>, Address) {
     env.mock_all_auths();
@@ -26,6 +63,16 @@ fn admin_can_pause() {
     client.pause();
 
     assert!(client.is_paused());
+}
+
+#[test]
+fn pause_emits_paused_event() {
+    let env = Env::default();
+    let (client, admin) = setup(&env);
+
+    client.pause();
+
+    assert_last_event_is(&env, &client.address, &Paused { admin: admin.clone() });
 }
 
 #[test]
@@ -54,6 +101,17 @@ fn admin_can_unpause_and_guarded_entrypoints_work_again() {
     assert_eq!(client.increment(&2), 2);
     client.reset();
     assert_eq!(client.count(), 0);
+}
+
+#[test]
+fn unpause_emits_unpaused_event() {
+    let env = Env::default();
+    let (client, admin) = setup(&env);
+    client.pause();
+
+    client.unpause();
+
+    assert_last_event_is(&env, &client.address, &Unpaused { admin: admin.clone() });
 }
 
 #[test]
@@ -172,6 +230,27 @@ fn increment_overflow_returns_error_and_leaves_count_unchanged() {
 }
 
 #[test]
+fn increment_publishes_event() {
+    let env = Env::default();
+    let (client, admin) = setup(&env);
+
+    client.increment(&5);
+
+    assert_last_event_is(&env, &client.address, &Incremented { admin: admin.clone(), by: 5, new_count: 5 });
+}
+
+#[test]
+fn reset_publishes_event() {
+    let env = Env::default();
+    let (client, admin) = setup(&env);
+    assert_eq!(client.increment(&5), 5);
+
+    client.reset();
+
+    assert_last_event_is(&env, &client.address, &Reset { admin: admin.clone() });
+}
+
+#[test]
 fn propose_sets_pending_admin() {
     let env = Env::default();
     let (client, admin) = setup(&env);
@@ -179,6 +258,17 @@ fn propose_sets_pending_admin() {
     client.propose_admin(&new_admin);
     assert_eq!(client.pending_admin(), Some(new_admin));
     assert_eq!(client.admin(), admin);
+}
+
+#[test]
+fn propose_admin_emits_admin_proposed_event() {
+    let env = Env::default();
+    let (client, admin) = setup(&env);
+    let new_admin = Address::generate(&env);
+
+    client.propose_admin(&new_admin);
+
+    assert_last_event_is(&env, &client.address, &AdminProposed { admin: admin.clone(), new_admin: new_admin.clone() });
 }
 
 #[test]
@@ -190,6 +280,18 @@ fn pending_admin_can_accept() {
     client.accept_admin();
     assert_eq!(client.admin(), new_admin);
     assert_eq!(client.pending_admin(), None);
+}
+
+#[test]
+fn accept_admin_emits_admin_changed_event() {
+    let env = Env::default();
+    let (client, admin) = setup(&env);
+    let new_admin = Address::generate(&env);
+    client.propose_admin(&new_admin);
+
+    client.accept_admin();
+
+    assert_last_event_is(&env, &client.address, &AdminAccepted { old_admin: admin.clone(), new_admin: new_admin.clone() });
 }
 
 #[test]
@@ -205,6 +307,18 @@ fn admin_can_cancel_proposal() {
         client.try_accept_admin().unwrap_err(),
         Ok(Error::NoPendingAdmin)
     );
+}
+
+#[test]
+fn cancel_admin_proposal_emits_admin_proposal_cancelled_event() {
+    let env = Env::default();
+    let (client, admin) = setup(&env);
+    let new_admin = Address::generate(&env);
+    client.propose_admin(&new_admin);
+
+    client.cancel_admin_proposal();
+
+    assert_last_event_is(&env, &client.address, &AdminProposalCancelled { admin: admin.clone(), pending: new_admin.clone() });
 }
 
 #[test]

@@ -31,7 +31,6 @@ pub enum Error {
     AlreadyInitialized = 1,
     QuorumMustBePositive = 2,
     VotingPeriodMustBePositive = 3,
-    VotingPeriodTooLarge = 15,
     AlreadyAMember = 4,
     NotAMember = 5,
     OnlyMembersCanCreateProposals = 6,
@@ -45,15 +44,20 @@ pub enum Error {
     /// `accept_admin` or `cancel_admin_proposal` was called with no admin
     /// handover in progress.
     NoPendingAdmin = 14,
+    /// `voting_period` is zero or exceeds `MAX_VOTING_PERIOD`.
+    InvalidVotingPeriod = 15,
+    /// `created_ledger + voting_period` does not fit in a `u32`.
+    Overflow = 16,
 }
 
 
 /// Votes counted for each eligible voter.
 pub const VOTE_WEIGHT: i128 = 1;
 
-/// Upper bound on the voting period, in ledgers. Keeps
-/// `created_ledger + voting_period` from overflowing `u32`.
-pub const MAX_VOTING_PERIOD: u32 = 1_000_000;
+/// Upper bound on the voting period (in ledgers), so that
+/// `created_ledger + voting_period` can never overflow a `u32` for any
+/// realistic ledger sequence.
+pub const MAX_VOTING_PERIOD: u32 = 100 * DAY_IN_LEDGERS;
 
 pub const DAY_IN_LEDGERS: u32 = 17_280;
 pub const PERSISTENT_TTL: u32 = 30 * DAY_IN_LEDGERS;
@@ -201,7 +205,7 @@ impl GovernanceContract {
             panic_with_error!(&env, Error::VotingPeriodMustBePositive);
         }
         if voting_period > MAX_VOTING_PERIOD {
-            panic_with_error!(&env, Error::VotingPeriodTooLarge);
+            panic_with_error!(&env, Error::InvalidVotingPeriod);
         }
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Quorum, &quorum);
@@ -351,10 +355,13 @@ impl GovernanceContract {
             .instance()
             .get(&DataKey::VotingPeriod)
             .unwrap_or(1000);
+        if voting_period == 0 || voting_period > MAX_VOTING_PERIOD {
+            panic_with_error!(&env, Error::InvalidVotingPeriod);
+        }
         let created_ledger = env.ledger().sequence();
         let deadline = created_ledger
             .checked_add(voting_period)
-            .unwrap_or_else(|| panic_with_error!(&env, Error::VotingPeriodTooLarge));
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
 
         let proposal = Proposal {
             id,

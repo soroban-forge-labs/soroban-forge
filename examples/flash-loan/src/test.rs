@@ -6,6 +6,33 @@ use soroban_sdk::{
     InvokeError, Val, Vec,
 };
 
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
+
 const FEE_BPS: u32 = 30; // 0.30%
 /// A high fee so accrual survives the integer rounding in share accounting.
 const HIGH_FEE_BPS: u32 = 1_000; // 10%
@@ -577,7 +604,7 @@ fn handover_publishes_events() {
         (symbol_short!("adm_prop"), fx.admin.clone()).into_val(&env),
         new_admin.clone().into_val(&env),
     );
-    assert_eq!(env.events().all(), soroban_sdk::vec![&env, propose]);
+    assert_eq!(all_events(&env), soroban_sdk::vec![&env, propose]);
 
     fx.pool.accept_admin();
     let accept = (
@@ -585,7 +612,7 @@ fn handover_publishes_events() {
         (symbol_short!("adm_acc"), fx.admin.clone()).into_val(&env),
         new_admin.clone().into_val(&env),
     );
-    assert_eq!(env.events().all(), soroban_sdk::vec![&env, accept]);
+    assert_eq!(all_events(&env), soroban_sdk::vec![&env, accept]);
 }
 
 #[test]
@@ -601,7 +628,7 @@ fn cancel_publishes_an_event() {
         (symbol_short!("adm_canc"), fx.admin.clone()).into_val(&env),
         new_admin.into_val(&env),
     );
-    assert_eq!(env.events().all(), soroban_sdk::vec![&env, cancel]);
+    assert_eq!(all_events(&env), soroban_sdk::vec![&env, cancel]);
 }
 
 fn advance_ledgers(env: &Env, count: u32) {
@@ -762,4 +789,31 @@ fn deposit_withdraw_and_flash_loan_publish_events() {
         (symbol_short!("loan"), borrower),
         (LOAN, LOAN_FEE).into_val(&env),
     );
+}
+
+#[test]
+fn deposit_share_minting_overflow_is_reported_as_an_error() {
+    let env = Env::default();
+    let ep = empty_pool(&env, FEE_BPS);
+    let lp = Address::generate(&env);
+
+    // Seed the pool with a large balance so the share price is 1:1, then
+    // deposit an amount whose product with the existing share supply exceeds
+    // i128::MAX. Plain multiplication would wrap (or panic in debug builds);
+    // the checked path must surface the contract's Overflow error instead.
+    let seed: i128 = 1_000_000_000_000_000_000; // 1e18
+    let huge: i128 = i128::MAX / seed + 1;
+    // The LP must hold `huge` too, so the transfer succeeds and the share
+    // maths is what fails.
+    StellarAssetClient::new(&env, &ep.token_id).mint(&lp, &(seed + huge));
+    ep.pool.deposit(&lp, &seed);
+    assert_eq!(ep.pool.total_shares(), seed);
+
+    assert_eq!(
+        ep.pool.try_deposit(&lp, &huge),
+        Err(contract_err(Error::Overflow))
+    );
+    // The failed deposit left the pool untouched.
+    assert_eq!(ep.pool.balance(), seed);
+    assert_eq!(ep.pool.total_shares(), seed);
 }

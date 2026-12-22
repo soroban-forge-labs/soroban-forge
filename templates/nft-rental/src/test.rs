@@ -171,7 +171,7 @@ fn transfer_from_by_approved_operator() {
     nft.approve(&alice, &bob, &1);
 
     // Bob (approved) transfers token from Alice to Carol
-    nft.transfer_from(&alice, &carol, &1);
+    nft.transfer_from(&bob, &alice, &carol, &1);
 
     assert_eq!(nft.owner_of(&1), carol);
     assert_eq!(nft.balance_of(&alice), 0);
@@ -190,7 +190,7 @@ fn approval_cleared_after_transfer_from() {
     nft.mint(&alice, &1, &uri);
     nft.approve(&alice, &bob, &1);
 
-    nft.transfer_from(&alice, &carol, &1);
+    nft.transfer_from(&bob, &alice, &carol, &1);
 
     // Approval should be cleared after transfer
     assert_eq!(nft.get_approved(&1), None);
@@ -209,7 +209,7 @@ fn transfer_from_by_non_approved_fails() {
     nft.mint(&alice, &1, &uri);
 
     // Bob (not approved) tries to transfer Alice's token
-    nft.transfer_from(&alice, &carol, &1);
+    nft.transfer_from(&bob, &alice, &carol, &1);
 }
 
 #[test]
@@ -257,11 +257,10 @@ fn set_approval_for_all_requires_auth() {
     let bob = Address::generate(&env);
     let carol = Address::generate(&env);
 
-    env.mock_all_auths_allowing_non_root_auth();
-    // Carol tries to approve Bob for all of Alice's tokens
-    env.as_contract(&env.current_contract_address(), || {
-        nft.set_approval_for_all(&bob, &true);
-    });
+    // Without Alice's authorization nobody can approve Bob for her tokens.
+    let _ = &carol;
+    env.set_auths(&[]);
+    nft.set_approval_for_all(&alice, &bob, &true);
 }
 
 #[test]
@@ -277,7 +276,7 @@ fn transfer_from_with_approval_for_all() {
     nft.set_approval_for_all(&alice, &bob, &true);
 
     // Bob (approved for all) transfers token from Alice to Carol
-    nft.transfer_from(&alice, &carol, &1);
+    nft.transfer_from(&bob, &alice, &carol, &1);
 
     assert_eq!(nft.owner_of(&1), carol);
     assert_eq!(nft.balance_of(&alice), 0);
@@ -295,7 +294,7 @@ fn owner_can_transfer_from_own_token() {
     nft.mint(&alice, &1, &uri);
 
     // Alice transfers her own token using transfer_from
-    nft.transfer_from(&alice, &bob, &1);
+    nft.transfer_from(&alice, &alice, &bob, &1);
 
     assert_eq!(nft.owner_of(&1), bob);
     assert_eq!(nft.balance_of(&alice), 0);

@@ -3,9 +3,36 @@ use soroban_sdk::testutils::{Address as _, Events as _, Ledger, MockAuth, MockAu
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::{symbol_short, Address, Env, IntoVal, Symbol, TryFromVal};
 
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
+
 /// Decode the last published event into (name, topic address, data).
 fn last_event(env: &Env) -> (Symbol, Address, i128) {
-    let events = env.events().all();
+    let events = all_events(&env);
     let (_contract, topics, data) = events.iter().last().unwrap();
     let name = Symbol::try_from_val(env, &topics.get(0).unwrap()).unwrap();
     let who = Address::try_from_val(env, &topics.get(1).unwrap()).unwrap();
@@ -15,7 +42,7 @@ fn last_event(env: &Env) -> (Symbol, Address, i128) {
 
 /// Assert the last published event has exactly the given topics and data.
 fn assert_last_event(env: &Env, contract: &Address, name: &str, who: &Address, data: i128) {
-    let events = env.events().all();
+    let events = all_events(&env);
     let (emitter, topics, payload) = events.iter().last().unwrap();
     assert_eq!(emitter, *contract);
     assert_eq!(topics.len(), 2);
@@ -97,13 +124,9 @@ fn records_auth_for_pledge_claim_and_refund() {
     s.token_admin.mint(&backer, &100);
     s.campaign.pledge(&backer, &100);
     advance_past_deadline(&env);
+    // refund is permissionless: it always pays the backer, so no auth is needed.
     s.campaign.refund(&backer);
-    assert_eq!(env.auths()[0].0, backer);
-    assert_eq!(env.auths()[0].1.function, soroban_sdk::testutils::AuthorizedFunction::Contract((
-        s.campaign.address.clone(),
-        symbol_short!("refund"),
-        (&backer,).into_val(&env),
-    )));
+    assert!(env.auths().is_empty());
 }
 
 #[test]
@@ -389,7 +412,7 @@ fn pledge_total_overflow_returns_error() {
     assert_eq!(s.campaign.get_total_pledged(), i128::MAX);
 
     let result = s.campaign.try_pledge(&bob, &1);
-    assert_eq!(result, Err(Ok(Error::Overflow)));
+    assert_eq!(result, Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32))));
     assert_eq!(s.campaign.get_total_pledged(), i128::MAX);
     assert_eq!(s.campaign.get_pledge(&bob), 0);
 }

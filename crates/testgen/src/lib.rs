@@ -436,7 +436,7 @@ mod common;
 "#;
 
 /// Per-contract "initializes only once" test. Receives `contract_type`,
-/// `fn_name`, `contract_args`, `init_method` and `init_args`.
+/// `fn_name`, `contract_args`, `init_method`, `init_args` and `first_call`.
 pub const INIT_ONCE_TEST_FN: &str = r#"
 #[test]
 fn {{fn_name}}_{{init_method}}_only_succeeds_once() {
@@ -444,7 +444,7 @@ fn {{fn_name}}_{{init_method}}_only_succeeds_once() {
     let contract_id = env.register({{contract_type}}, {{contract_args}});
     let client = {{contract_type}}Client::new(&env, &contract_id);
 
-    client.{{init_method}}({{init_args}});
+    {{first_call}}
 
     // `try_*` reports the contract's rejection as an `Err` instead of
     // panicking, so the guard can be asserted on directly.
@@ -1064,6 +1064,49 @@ fn client_call_args(method: &detect::MethodInfo) -> String {
         .join(", ")
 }
 
+/// Render plausible *valid* arguments for a one-time setup call.
+///
+/// Setup entrypoints usually validate their input (positive amounts,
+/// non-empty recipient lists, ordered deadlines), so zero values from
+/// [`detect::map_type_to_default`] make the *first* call fail and the guard
+/// test meaningless. Integers take their argument position and vectors get
+/// one element.
+fn init_call_args(method: &detect::MethodInfo) -> String {
+    method
+        .args
+        .iter()
+        .enumerate()
+        .map(|(i, (_, ty))| format!("&{}", init_value_for(ty, i as u32 + 1)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `n` is the argument's 1-based position. Using it as the integer value
+/// keeps ordered parameters (start/end, commit/reveal deadlines) increasing.
+fn init_value_for(ty: &str, n: u32) -> String {
+    const INTS: [&str; 10] = ["i128", "u128", "i64", "u64", "i32", "u32", "i16", "u16", "i8", "u8"];
+    let clean = ty.replace('&', "").replace("'a", "").replace("mut ", "");
+    let clean = clean.trim();
+    if INTS.contains(&clean) {
+        return format!("{n}_{clean}");
+    }
+    if let Some(len) = clean
+        .strip_prefix("BytesN<")
+        .or_else(|| clean.strip_prefix("soroban_sdk::BytesN<"))
+        .and_then(|rest| rest.strip_suffix('>'))
+    {
+        return format!("soroban_sdk::BytesN::from_array(&env, &[{n}_u8; {len}])");
+    }
+    if let Some(inner) = clean
+        .strip_prefix("Vec<")
+        .or_else(|| clean.strip_prefix("soroban_sdk::Vec<"))
+        .and_then(|rest| rest.strip_suffix('>'))
+    {
+        return format!("soroban_sdk::vec![&env, {}]", init_value_for(inner, n));
+    }
+    detect::map_type_to_default(clean)
+}
+
 fn overflow_test_call_args(method: &detect::MethodInfo) -> String {
     let mut large_i128_used = false;
     method
@@ -1164,7 +1207,20 @@ pub fn build_init_once_test(info: &ContractInfo) -> String {
         vars.insert("fn_name".into(), to_snake_case(ct));
         vars.insert("contract_args".into(), info.constructor_args.clone());
         vars.insert("init_method".into(), init.name.clone());
-        vars.insert("init_args".into(), client_call_args(init));
+        let init_args = init_call_args(init);
+        // A constructor may already run the setup at deploy time, in which
+        // case the first explicit call is rejected too. Either way the second
+        // call must fail.
+        let first_call = if info.constructor_args.trim() == "()" {
+            format!("client.{}({init_args});", init.name)
+        } else {
+            format!(
+                "// The constructor may already have run this setup.\n    let _ = client.try_{}({init_args});",
+                init.name
+            )
+        };
+        vars.insert("init_args".into(), init_args);
+        vars.insert("first_call".into(), first_call);
         out.push_str(&render_str(INIT_ONCE_TEST_FN, &vars));
     }
 
@@ -4089,7 +4145,7 @@ impl HelloContract {
             "{out}"
         );
         assert!(
-            out.contains("client.initialize(&common::new_account(&env), &0_i128);"),
+            out.contains("client.initialize(&common::new_account(&env), &2_i128);"),
             "{out}"
         );
         assert!(out.contains("client.try_initialize("), "{out}");
