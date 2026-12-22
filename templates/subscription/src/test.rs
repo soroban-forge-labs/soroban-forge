@@ -2,7 +2,10 @@ extern crate std;
 
 use super::*;
 use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env};
+use soroban_sdk::{
+    symbol_short, testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address,
+    AuthorizedFunction, Env, IntoVal,
+};
 
 /// Amount charged per period.
 const AMOUNT: i128 = 100;
@@ -95,6 +98,15 @@ fn charges_once_the_interval_has_elapsed() {
     assert!(f.contract.is_due(&f.subscriber));
 
     assert_eq!(f.contract.charge(&f.subscriber), AMOUNT);
+    assert!(env.auths().iter().any(|(address, invocation)| {
+        address == &f.merchant
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    f.contract.address.clone(),
+                    symbol_short!("charge"),
+                    (&f.subscriber,).into_val(&env),
+                ))
+    }));
     assert_eq!(f.token.client.balance(&f.merchant), AMOUNT * 2);
     assert_eq!(f.token.client.balance(&f.subscriber), FUNDED - AMOUNT * 2);
 
