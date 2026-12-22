@@ -2,7 +2,10 @@ extern crate std;
 
 use super::*;
 use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env};
+use soroban_sdk::{
+    symbol_short, testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address,
+    AuthorizedFunction, Env, IntoVal,
+};
 
 struct Tok<'a> {
     address: Address,
@@ -63,6 +66,15 @@ fn mid_stream_partial_claim() {
     assert_eq!(contract.get_claimable_amount(), 50_000);
 
     let claimed = contract.claim();
+    assert!(env.auths().iter().any(|(address, invocation)| {
+        address == &recipient
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    contract.address.clone(),
+                    symbol_short!("claim"),
+                    ().into_val(&env),
+                ))
+    }));
     assert_eq!(claimed, 50_000);
     assert_eq!(token.client.balance(&recipient), 50_000);
     assert_eq!(contract.get_claimable_amount(), 0);
