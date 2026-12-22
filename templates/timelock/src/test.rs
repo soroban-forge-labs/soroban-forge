@@ -567,3 +567,55 @@ fn test_operation_lifecycle_publishes_contractevents() {
     );
     assert_eq!(env.events().all(), vec![&env, expected]);
 }
+
+#[test]
+fn test_batch_lifecycle_publishes_contractevents() {
+    use soroban_sdk::testutils::Events as _;
+    let env = Env::default();
+    let ctx = setup(&env);
+    let start_ts = 2_000_000_u64;
+    env.ledger().with_mut(|li| li.timestamp = start_ts);
+
+    let fn_name = Symbol::new(&env, "set_value");
+    let first_args: Vec<Val> = vec![&env, 7_u32.into_val(&env)];
+    let second_args: Vec<Val> = vec![&env, 8_u32.into_val(&env)];
+    let calls = vec![
+        &env,
+        OperationCall {
+            target: ctx.target_id.clone(),
+            function_name: fn_name.clone(),
+            args: first_args,
+        },
+        OperationCall {
+            target: ctx.target_id.clone(),
+            function_name: fn_name,
+            args: second_args,
+        },
+    ];
+    let salt: BytesN<32> = BytesN::from_array(&env, &[11u8; 32]);
+    let op_id = ctx.timelock.queue_batch(
+        &ctx.proposer,
+        &calls,
+        &ctx.min_delay,
+        &None,
+        &salt,
+    );
+    let expected = (
+        ctx.contract_id.clone(),
+        (symbol_short!("queue"), op_id.clone()).into_val(&env),
+        (start_ts + ctx.min_delay, ctx.target_id.clone()).into_val(&env),
+    );
+    assert_eq!(env.events().all(), vec![&env, expected]);
+
+    env.ledger()
+        .with_mut(|li| li.timestamp = start_ts + ctx.min_delay);
+    ctx.timelock
+        .execute_batch(&ctx.executor, &calls, &None, &salt);
+    let expected = (
+        ctx.contract_id.clone(),
+        (symbol_short!("exec"), op_id).into_val(&env),
+        calls.into_val(&env),
+    );
+    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(ctx.target.get_value(), 8);
+}
