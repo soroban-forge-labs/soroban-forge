@@ -52,6 +52,8 @@ pub enum DataKey {
     Symbol,
     Balance(BalanceKey),
     Approval(ApprovalKey),
+    Supply(u32),
+    BaseUri,
 }
 
 fn extend_instance(env: &Env) {
@@ -76,6 +78,22 @@ fn read_balance(env: &Env, owner: &Address, id: u32) -> i128 {
 
 fn write_balance(env: &Env, owner: &Address, id: u32, amount: i128) {
     let key = DataKey::Balance(BalanceKey { owner: owner.clone(), id });
+    env.storage().persistent().set(&key, &amount);
+    env.storage().persistent().extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
+}
+
+fn read_supply(env: &Env, id: u32) -> i128 {
+    let key = DataKey::Supply(id);
+    if let Some(supply) = env.storage().persistent().get::<_, i128>(&key) {
+        env.storage().persistent().extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
+        supply
+    } else {
+        0
+    }
+}
+
+fn write_supply(env: &Env, id: u32, amount: i128) {
+    let key = DataKey::Supply(id);
     env.storage().persistent().set(&key, &amount);
     env.storage().persistent().extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
 }
@@ -125,6 +143,16 @@ fn require_operator(env: &Env, operator: &Address, from: &Address) {
     if operator != from && !is_approved(env, from, operator) {
         panic_with_error!(env, Error::NotApprovedForAll);
     }
+}
+
+/// Supply is only changed by mint and burn; transfers move balances but
+/// leave the total for each id untouched.
+fn increase_supply(env: &Env, id: u32, amount: i128) {
+    write_supply(env, id, read_supply(env, id) + amount);
+}
+
+fn decrease_supply(env: &Env, id: u32, amount: i128) {
+    write_supply(env, id, read_supply(env, id) - amount);
 }
 
 fn require_same_length(env: &Env, len_a: u32, len_b: u32) {
@@ -318,6 +346,28 @@ impl MultiTokenContract {
         read_balance(&env, &owner, id)
     }
 
+    /// Admin-only: set the metadata URI template returned by `uri`.
+    pub fn set_base_uri(env: Env, uri: String) {
+        let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
+        admin.require_auth();
+        extend_instance(&env);
+        env.storage().instance().set(&DataKey::BaseUri, &uri);
+    }
+
+    /// Metadata URI for token `id`. Follows ERC1155: the same template is
+    /// returned for every id, and clients substitute `{id}` themselves.
+    pub fn uri(env: Env, _id: u32) -> String {
+        env.storage()
+            .instance()
+            .get(&DataKey::BaseUri)
+            .unwrap_or(String::from_str(&env, ""))
+    }
+
+    /// Total minted minus total burned for token `id`.
+    pub fn total_supply(env: Env, id: u32) -> i128 {
+        read_supply(&env, id)
+    }
+
     pub fn balance_of_batch(env: Env, owners: Vec<Address>, ids: Vec<u32>) -> Vec<i128> {
         require_same_length(&env, owners.len(), ids.len());
         let mut balances = Vec::new(&env);
@@ -333,6 +383,7 @@ impl MultiTokenContract {
         admin.require_auth();
         extend_instance(&env);
         receive_balance(&env, &to, id, amount);
+        increase_supply(&env, id, amount);
         Mint { admin, to, id, amount }.publish(&env);
     }
 
@@ -346,6 +397,7 @@ impl MultiTokenContract {
             let amount = amounts.get(i).unwrap();
             check_nonnegative(&env, amount);
             receive_balance(&env, &to, id, amount);
+            increase_supply(&env, id, amount);
         }
         MintBatch { admin, to, ids, amounts }.publish(&env);
     }
@@ -432,6 +484,7 @@ impl MultiTokenContract {
         extend_instance(&env);
         check_nonnegative(&env, amount);
         spend_balance(&env, &from, id, amount);
+        decrease_supply(&env, id, amount);
         Burn { from, id, amount }.publish(&env);
     }
 
@@ -444,6 +497,7 @@ impl MultiTokenContract {
             let amount = amounts.get(i).unwrap();
             check_nonnegative(&env, amount);
             spend_balance(&env, &from, id, amount);
+            decrease_supply(&env, id, amount);
         }
         BurnBatch { from, ids, amounts }.publish(&env);
     }
