@@ -53,9 +53,26 @@ fn dispense_transfers_fixed_amount() {
 
     let user = Address::generate(&env);
     let claimed = contract.claim(&user);
+    assert_eq!(env.auths()[0].0, user);
 
     assert_eq!(claimed, 100);
     assert_eq!(token.client.balance(&user), 100);
+}
+
+#[test]
+fn admin_entrypoints_record_the_admin_authorization() {
+    let env = Env::default();
+    let (contract, _token, admin, _start_ts) = setup(&env);
+    contract.fund(&1);
+    assert_eq!(env.auths()[0].0, admin);
+    contract.propose_admin(&admin);
+    assert_eq!(env.auths()[0].0, admin);
+    contract.cancel_admin_proposal();
+    assert_eq!(env.auths()[0].0, admin);
+    contract.set_params(&50, &60);
+    assert_eq!(env.auths()[0].0, admin);
+    contract.withdraw(&1);
+    assert_eq!(env.auths()[0].0, admin);
 }
 
 #[test]
