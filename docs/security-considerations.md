@@ -136,6 +136,11 @@ single configured address:
   contract trusts the configured oracle completely. A misconfigured or
   compromised oracle address controls every value this contract derives from
   it.
+- The `admin` set at deploy time can repoint the oracle with `set_oracle` and
+  change the staleness bound with `set_max_price_age`. The admin key is
+  therefore the root of trust for every price this contract returns: a
+  compromised admin can substitute any oracle, and no timelock or second
+  signer is involved.
 - `prediction-market`'s `resolve` is gated on a single oracle address fixed
   at deploy time and can only be called once, between the betting close time
   and a resolution deadline, both fixed at deploy time — there is no dispute

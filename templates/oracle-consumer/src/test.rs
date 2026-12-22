@@ -1,6 +1,6 @@
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
-use soroban_sdk::testutils::Ledger as _;
+use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::{Address, Env, Symbol};
 
 /// A minimal mock oracle exposing the same `lastprice` shape as Reflector,
@@ -29,9 +29,10 @@ fn setup(env: &Env) -> (OracleConsumerContractClient<'_>, Address, Symbol) {
     // 14 decimals, price = $0.12345678901234
     oracle.set_price(&asset, &12_345_678_901_234, &1_000_000);
 
+    let admin = Address::generate(env);
     let consumer_id = env.register(
         OracleConsumerContract,
-        (oracle_id.clone(), asset.clone(), 14_u32, 3_600_u64),
+        (admin, oracle_id.clone(), asset.clone(), 14_u32, 3_600_u64),
     );
 
     (
@@ -69,9 +70,10 @@ fn get_price_panics_when_the_oracle_has_no_data() {
     let asset = Symbol::new(&env, "XLM");
     // No `set_price` call — the oracle has no data for this asset.
 
+    let admin = Address::generate(&env);
     let consumer_id = env.register(
         OracleConsumerContract,
-        (oracle_id, asset, 14_u32, 3_600_u64),
+        (admin, oracle_id, asset, 14_u32, 3_600_u64),
     );
     let consumer = OracleConsumerContractClient::new(&env, &consumer_id);
 

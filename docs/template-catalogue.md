@@ -348,7 +348,11 @@ The oracle interface (`lastprice`) matches the shape published by
 so this contract can be pointed at a real deployed Reflector instance —
 or, as in the tests, at a small mock oracle contract.
 
-**Entrypoints:** `get_price`, `convert`
+The `admin` set at deploy time can repoint the consumer at a new oracle
+and adjust the maximum accepted price age, so a deprecated or migrated
+oracle does not force a redeploy.
+
+**Entrypoints:** `get_price`, `convert`, `set_oracle`, `set_max_price_age`
 
 **When to pick it:** pricing logic that needs a live external price feed, in a shape compatible with Reflector
 
