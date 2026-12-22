@@ -357,6 +357,9 @@ fn py_type(ty: &Value, known: &KnownTypes) -> String {
             "string" => "bytes".to_string(),
             "symbol" => "str".to_string(),
             "address" | "muxed_address" => "Address".to_string(),
+            // An untyped `Val` is passed through as the raw `SCVal` by
+            // `encode_expr` / `decode_expr`.
+            "val" => "stellar_xdr.SCVal".to_string(),
             other => other.to_string(), // forward-compatible: an unknown scalar name, verbatim
         };
     }
