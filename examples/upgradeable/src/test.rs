@@ -1,7 +1,23 @@
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Ledger as _};
-use soroban_sdk::{Address, Bytes, BytesN, Env, IntoVal, Symbol, TryIntoVal};
+use soroban_sdk::{
+    symbol_short, Address, AuthorizedFunction, AuthorizedInvocation, Bytes, BytesN, Env, IntoVal,
+    Symbol, TryIntoVal,
+};
+
+fn assert_auth(env: &Env, address: &Address, client: &UpgradeableContractClient<'_>, name: soroban_sdk::Symbol, args: soroban_sdk::Val) {
+    assert_eq!(
+        env.auths(),
+        std::vec![(
+            address.clone(),
+            AuthorizedInvocation {
+                function: AuthorizedFunction::Contract((client.address.clone(), name, args)),
+                sub_invocations: std::vec![],
+            },
+        )]
+    );
+}
 
 fn setup(env: &Env) -> (UpgradeableContractClient<'_>, Address) {
     env.mock_all_auths();
@@ -173,4 +189,42 @@ fn instance_storage_survives_past_the_default_ttl() {
     client.upgrade(&test_wasm_hash(&env));
     assert_eq!(client.version(), 2);
     assert!(instance_ttl(&env, &client) >= INSTANCE_TTL_THRESHOLD);
+}
+
+#[test]
+fn authorization_entries_name_the_expected_signer() {
+    let env = Env::default();
+    let (client, admin) = setup(&env);
+    let new_admin = Address::generate(&env);
+    client.propose_admin(&new_admin);
+    assert_auth(&env, &admin, &client, symbol_short!("propose_admin"), (new_admin.clone(),).into_val(&env));
+    client.accept_admin();
+    assert_auth(&env, &new_admin, &client, symbol_short!("accept_admin"), ().into_val(&env));
+    client.propose_admin(&admin);
+    client.cancel_admin_proposal();
+    assert_auth(&env, &new_admin, &client, symbol_short!("cancel_admin_proposal"), ().into_val(&env));
+    let hash = test_wasm_hash(&env);
+    client.upgrade(&hash);
+    assert_auth(&env, &new_admin, &client, symbol_short!("upgrade"), (hash,).into_val(&env));
+}
+
+#[test]
+#[should_panic(expected = "HostError")]
+fn wrong_signer_cannot_upgrade() {
+    let env = Env::default();
+    let admin = Address::generate(&env);
+    let contract_id = env.register(UpgradeableContract, (admin,));
+    let client = UpgradeableContractClient::new(&env, &contract_id);
+    let wrong = Address::generate(&env);
+    let hash = BytesN::from_array(&env, &[0; 32]);
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &wrong,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &contract_id,
+            fn_name: "upgrade",
+            args: (hash.clone(),).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    client.upgrade(&hash);
 }
