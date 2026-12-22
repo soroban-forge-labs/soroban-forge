@@ -2,7 +2,11 @@ extern crate std;
 
 use super::*;
 use soroban_sdk::testutils::{Address as _, Ledger as _};
-use soroban_sdk::{token::StellarAssetClient, token::TokenClient, Address, Env};
+use soroban_sdk::{token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal};
+
+fn assert_signer(env: &Env, expected: &Address) {
+    assert!(env.auths().iter().any(|(address, _)| address == expected));
+}
 
 struct Tok<'a> {
     address: Address,
@@ -242,4 +246,52 @@ fn token_ops_publish_contractevents() {
         30_i128.into_val(&env),
     );
     assert_eq!(env.events().all(), vec![&env, expected]);
+}
+
+#[test]
+fn authorization_entries_name_the_expected_signer() {
+    let env = Env::default();
+    let (contract, token) = setup(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let spender = Address::generate(&env);
+    token.admin.mint(&alice, &1_000);
+
+    contract.wrap(&alice, &500);
+    assert_signer(&env, &alice);
+    contract.unwrap(&alice, &100);
+    assert_signer(&env, &alice);
+
+    let wrapper = TokenClient::new(&env, &contract.address);
+    wrapper.transfer(&alice, &bob, &100);
+    assert_signer(&env, &alice);
+    wrapper.approve(&bob, &spender, &50, &1_000);
+    assert_signer(&env, &bob);
+    wrapper.transfer_from(&spender, &bob, &alice, &25);
+    assert_signer(&env, &spender);
+    wrapper.burn(&alice, &10);
+    assert_signer(&env, &alice);
+    wrapper.burn_from(&spender, &bob, &10);
+    assert_signer(&env, &spender);
+}
+
+#[test]
+#[should_panic(expected = "HostError")]
+fn wrong_signer_cannot_wrap() {
+    let env = Env::default();
+    let token = make_token(&env);
+    let contract_id = env.register(WrappedAssetContract, (token.address.clone(),));
+    let contract = WrappedAssetContractClient::new(&env, &contract_id);
+    let wrong = Address::generate(&env);
+    let user = Address::generate(&env);
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &wrong,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &contract_id,
+            fn_name: "wrap",
+            args: (user.clone(), 10i128).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    contract.wrap(&user, &10);
 }
