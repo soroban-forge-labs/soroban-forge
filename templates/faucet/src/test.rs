@@ -106,6 +106,54 @@ fn claim_before_cooldown_rejected() {
 }
 
 #[test]
+fn set_params_rejects_cooldown_above_max() {
+    let env = Env::default();
+    let (contract, _token, _admin, _start_ts) = setup(&env);
+
+    let result = contract.try_set_params(&50, &(MAX_COOLDOWN_SECONDS + 1));
+    assert_eq!(result, Err(Ok(Error::CooldownTooLarge)));
+
+    // The previous parameters are untouched.
+    assert_eq!(contract.amount_per_claim(), 100);
+    assert_eq!(contract.cooldown_seconds(), 3600);
+}
+
+#[test]
+fn initialize_rejects_cooldown_above_max() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = make_token(&env);
+    let admin = Address::generate(&env);
+    let contract_id = env.register(FaucetContract, ());
+    let contract = FaucetContractClient::new(&env, &contract_id);
+
+    let result = contract.try_initialize(&admin, &token.address, &100, &(MAX_COOLDOWN_SECONDS + 1));
+    assert_eq!(result, Err(Ok(Error::CooldownTooLarge)));
+}
+
+#[test]
+fn claim_with_max_cooldown_near_u64_max_does_not_trap() {
+    let env = Env::default();
+    let (contract, token, _admin, _start_ts) = setup(&env);
+
+    // A cooldown at the upper bound is accepted.
+    contract.set_params(&100, &MAX_COOLDOWN_SECONDS);
+
+    let user = Address::generate(&env);
+    contract.claim(&user);
+    assert_eq!(token.client.balance(&user), 100);
+
+    // Move the ledger timestamp close to u64::MAX so that
+    // `last_claim + cooldown` would overflow a plain addition.
+    env.ledger().with_mut(|li| li.timestamp = u64::MAX - 10);
+
+    // A repeat claim must be refused with a contract error, not a host trap.
+    let result = contract.try_claim(&user);
+    assert_eq!(result, Err(Ok(Error::CooldownActive)));
+    assert_eq!(token.client.balance(&user), 100);
+}
+
+#[test]
 fn cooldown_is_per_address() {
     let env = Env::default();
     let (contract, token, _admin, _start_ts) = setup(&env);

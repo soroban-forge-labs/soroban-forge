@@ -21,6 +21,13 @@ pub const DAY_IN_LEDGERS: u32 = 17_280;
 pub const INSTANCE_TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
 pub const INSTANCE_TTL_THRESHOLD: u32 = INSTANCE_TTL_EXTEND_TO - DAY_IN_LEDGERS;
 
+/// Maximum number of signers a multisig account may be configured with.
+///
+/// The signer set is stored in instance storage and every signer adds work to
+/// `__check_auth`, so the count is capped to keep instance storage within
+/// limits and authentication cost bounded.
+pub const MAX_SIGNERS: u32 = 32;
+
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
 #[repr(u32)]
@@ -30,6 +37,7 @@ pub enum AccError {
     BadSignatureOrder = 3,
     InvalidThreshold = 4,
     DuplicateSigner = 5,
+    TooManySigners = 6,
 }
 
 #[contracttype]
@@ -65,7 +73,12 @@ impl MultisigContract {
     ///
     /// A constructor makes creation and initialization atomic, so nobody can
     /// front-run the setup with their own keys.
+    ///
+    /// The signer set may contain at most [`MAX_SIGNERS`] keys.
     pub fn __constructor(env: Env, signers: Vec<BytesN<32>>, threshold: u32) {
+        if signers.len() > MAX_SIGNERS {
+            panic_with_error(&env, AccError::TooManySigners);
+        }
         if threshold == 0 || threshold > signers.len() {
             panic_with_error(&env, AccError::InvalidThreshold);
         }
@@ -86,9 +99,13 @@ impl MultisigContract {
     /// Atomically replace the signer set and threshold.
     ///
     /// Requires authorization from the contract itself (the admin threshold
-    /// of current signers).
+    /// of current signers). The new signer set may contain at most
+    /// [`MAX_SIGNERS`] keys.
     pub fn rotate_signers(env: Env, new_signers: Vec<BytesN<32>>, new_threshold: u32) {
         env.current_contract_address().require_auth();
+        if new_signers.len() > MAX_SIGNERS {
+            panic_with_error(&env, AccError::TooManySigners);
+        }
         if new_threshold == 0 || new_threshold > new_signers.len() {
             panic_with_error(&env, AccError::InvalidThreshold);
         }

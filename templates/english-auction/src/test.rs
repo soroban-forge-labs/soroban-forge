@@ -293,3 +293,104 @@ fn test_late_funding_keeps_the_full_bidding_window() {
     contract.place_bid(&bidder, &500);
     assert_eq!(contract.get_highest_bid(), (Some(bidder), 500));
 }
+
+#[test]
+fn test_initialize_rejects_duration_above_max() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let asset_token = make_token(&env);
+    let payment_token = make_token(&env);
+    let seller = Address::generate(&env);
+
+    let contract_id = env.register(
+        EnglishAuctionContract,
+        (
+            seller.clone(),
+            asset_token.address.clone(),
+            payment_token.address.clone(),
+            100_i128,
+            500_i128,
+            MAX_DURATION_SECONDS + 1,
+            0u32,
+            0u64,
+        ),
+    );
+    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
+
+    assert_eq!(
+        contract.try_initialize(&seller, &asset_token.address, &payment_token.address, &100, &500, &(MAX_DURATION_SECONDS + 1), &0u32, &0u64),
+        Err(Ok(Error::InvalidDuration))
+    );
+}
+
+#[test]
+fn test_fund_rejects_extension_window_above_max() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| li.timestamp = 1_000);
+
+    let asset_token = make_token(&env);
+    let payment_token = make_token(&env);
+    let seller = Address::generate(&env);
+
+    let contract_id = env.register(
+        EnglishAuctionContract,
+        (
+            seller.clone(),
+            asset_token.address.clone(),
+            payment_token.address.clone(),
+            100_i128,
+            500_i128,
+            1_000_u64,
+            0u32,
+            MAX_EXTENSION_WINDOW_SECONDS + 1,
+        ),
+    );
+    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
+    asset_token.admin.mint(&seller, &100);
+
+    assert_eq!(contract.try_fund(), Err(Ok(Error::InvalidExtensionWindow)));
+}
+
+#[test]
+fn test_bid_extension_overflow_returns_error() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| li.timestamp = 1_000);
+
+    let asset_token = make_token(&env);
+    let payment_token = make_token(&env);
+    let seller = Address::generate(&env);
+    let bidder = Address::generate(&env);
+
+    let contract_id = env.register(
+        EnglishAuctionContract,
+        (
+            seller.clone(),
+            asset_token.address.clone(),
+            payment_token.address.clone(),
+            100_i128,
+            500_i128,
+            1_000_u64,
+            0u32,
+            MAX_EXTENSION_WINDOW_SECONDS,
+        ),
+    );
+    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
+    asset_token.admin.mint(&seller, &100);
+    payment_token.admin.mint(&bidder, &10_000);
+
+    // Move the clock so that `end_time + extension_window` overflows u64.
+    env.ledger()
+        .with_mut(|li| li.timestamp = u64::MAX - MAX_EXTENSION_WINDOW_SECONDS - 10);
+    contract.fund();
+
+    env.ledger()
+        .with_mut(|li| li.timestamp = u64::MAX - MAX_EXTENSION_WINDOW_SECONDS + 1);
+
+    assert_eq!(
+        contract.try_place_bid(&bidder, &500),
+        Err(Ok(Error::TimestampOverflow))
+    );
+}

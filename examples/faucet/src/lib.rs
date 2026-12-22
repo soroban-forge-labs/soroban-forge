@@ -32,6 +32,7 @@ pub enum Error {
     GlobalCapReached = 5,
     AddressNotAllowed = 6,
     WindowMustBePositive = 7,
+    CooldownTooLarge = 8,
 }
 
 pub const DAY_IN_LEDGERS: u32 = 17_280;
@@ -39,6 +40,10 @@ pub const DAY_IN_LEDGERS: u32 = 17_280;
 /// on every state-changing call so the contract is not archived while in use.
 pub const INSTANCE_TTL: u32 = 30 * DAY_IN_LEDGERS;
 pub const INSTANCE_TTL_THRESHOLD: u32 = INSTANCE_TTL - DAY_IN_LEDGERS;
+
+/// Upper bound on `cooldown_seconds` so `last_claim + cooldown` can never
+/// overflow a `u64` timestamp.
+pub const MAX_COOLDOWN_SECONDS: u64 = u64::MAX / 2;
 
 fn extend_instance(env: &Env) {
     env.storage()
@@ -183,6 +188,9 @@ impl FaucetContract {
         if amount_per_claim <= 0 {
             panic_with_error!(&env, Error::AmountPerClaimMustBePositive);
         }
+        if cooldown_seconds > MAX_COOLDOWN_SECONDS {
+            panic_with_error!(&env, Error::CooldownTooLarge);
+        }
 
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Token, &token);
@@ -291,6 +299,9 @@ impl FaucetContract {
         if amount_per_claim <= 0 {
             panic_with_error!(&env, Error::AmountPerClaimMustBePositive);
         }
+        if cooldown_seconds > MAX_COOLDOWN_SECONDS {
+            panic_with_error!(&env, Error::CooldownTooLarge);
+        }
         env.storage()
             .instance()
             .set(&DataKey::AmountPerClaim, &amount_per_claim);
@@ -374,7 +385,9 @@ impl FaucetContract {
 
         let key = DataKey::LastClaim(to.clone());
         if let Some(last_claim) = env.storage().persistent().get::<_, u64>(&key) {
-            if now < last_claim + cooldown {
+            // Saturating add: a cooldown that pushes the next claim past the
+            // end of the timestamp range must not trap.
+            if now < last_claim.saturating_add(cooldown) {
                 panic_with_error!(&env, Error::CooldownNotElapsed);
             }
         }
@@ -453,7 +466,7 @@ impl FaucetContract {
             .persistent()
             .get::<_, u64>(&DataKey::LastClaim(addr))
         {
-            Some(last_claim) => last_claim + cooldown,
+            Some(last_claim) => last_claim.saturating_add(cooldown),
             None => 0,
         }
     }

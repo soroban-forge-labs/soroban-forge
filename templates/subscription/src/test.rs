@@ -276,6 +276,58 @@ fn an_attacker_cannot_reinitialize_to_become_the_merchant() {
 }
 
 #[test]
+fn initialize_rejects_an_interval_above_the_maximum() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = make_token(&env);
+    let merchant = Address::generate(&env);
+
+    let contract_id = env.register(SubscriptionContract, ());
+    let contract = SubscriptionContractClient::new(&env, &contract_id);
+
+    let result = contract.try_initialize(
+        &merchant,
+        &token.address,
+        &AMOUNT,
+        &(MAX_INTERVAL_SECONDS + 1),
+    );
+    assert_eq!(result, Err(Ok(Error::IntervalTooLarge)));
+
+    // The maximum itself is accepted.
+    contract.initialize(&merchant, &token.address, &AMOUNT, &MAX_INTERVAL_SECONDS);
+    assert_eq!(contract.interval(), MAX_INTERVAL_SECONDS);
+}
+
+#[test]
+fn subscribe_returns_an_error_when_next_charge_would_overflow() {
+    let env = Env::default();
+    let f = setup(&env);
+
+    env.ledger()
+        .with_mut(|li| li.timestamp = u64::MAX - INTERVAL + 1);
+
+    let result = f.contract.try_subscribe(&f.subscriber);
+    assert_eq!(result, Err(Ok(Error::TimestampOverflow)));
+    assert!(!f.contract.is_active(&f.subscriber));
+}
+
+#[test]
+fn charge_returns_an_error_when_next_charge_would_overflow() {
+    let env = Env::default();
+    let f = setup(&env);
+    f.contract.subscribe(&f.subscriber);
+
+    env.ledger()
+        .with_mut(|li| li.timestamp = u64::MAX - INTERVAL + 1);
+
+    let result = f.contract.try_charge(&f.subscriber);
+    assert_eq!(result, Err(Ok(Error::TimestampOverflow)));
+    // The failed charge must not have moved any funds.
+    assert_eq!(f.token.client.balance(&f.merchant), AMOUNT);
+    assert_eq!(f.contract.subscription(&f.subscriber).charges, 1);
+}
+
+#[test]
 fn storage_survives_past_the_default_ttl() {
     use soroban_sdk::testutils::storage::Instance as _;
 

@@ -293,3 +293,117 @@ fn test_late_funding_keeps_the_full_bidding_window() {
     contract.place_bid(&bidder, &500);
     assert_eq!(contract.get_highest_bid(), (Some(bidder), 500));
 }
+
+#[test]
+fn test_initialize_rejects_zero_duration() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| li.timestamp = 1_000);
+
+    let asset_token = make_token(&env);
+    let payment_token = make_token(&env);
+    let seller = Address::generate(&env);
+
+    let contract_id = env.register(
+        EnglishAuctionContract,
+        (seller, asset_token.address.clone(), payment_token.address.clone(), 100_i128, 500_i128, 0_u64, 0u32, 0u64),
+    );
+    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
+
+    assert!(contract.try_fund().is_err());
+}
+
+#[test]
+fn test_initialize_rejects_overflowing_duration() {
+    // #828: `start_time + duration` must be checked, not trap.
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| li.timestamp = 1_000);
+
+    let asset_token = make_token(&env);
+    let payment_token = make_token(&env);
+    let seller = Address::generate(&env);
+
+    let contract_id = env.register(
+        EnglishAuctionContract,
+        (
+            seller,
+            asset_token.address.clone(),
+            payment_token.address.clone(),
+            100_i128,
+            500_i128,
+            u64::MAX,
+            0u32,
+            0u64,
+        ),
+    );
+    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
+
+    assert!(contract.try_fund().is_err());
+}
+
+#[test]
+fn test_fund_rejects_overflowing_end_time() {
+    // #828: funding near the top of the u64 range must return a validation
+    // error rather than trapping on `start_time + duration`.
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| li.timestamp = u64::MAX - 10);
+
+    let asset_token = make_token(&env);
+    let payment_token = make_token(&env);
+    let seller = Address::generate(&env);
+
+    let contract_id = env.register(
+        EnglishAuctionContract,
+        (
+            seller.clone(),
+            asset_token.address.clone(),
+            payment_token.address.clone(),
+            100_i128,
+            500_i128,
+            1_000_u64,
+            0u32,
+            0u64,
+        ),
+    );
+    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
+    asset_token.admin.mint(&seller, &100);
+
+    assert!(contract.try_fund().is_err());
+}
+
+#[test]
+fn test_anti_sniping_rejects_overflowing_extension() {
+    // #828: `end_time + extension_window` must be checked.
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|li| li.timestamp = 1_000);
+
+    let asset_token = make_token(&env);
+    let payment_token = make_token(&env);
+    let seller = Address::generate(&env);
+    let bidder = Address::generate(&env);
+
+    let contract_id = env.register(
+        EnglishAuctionContract,
+        (
+            seller.clone(),
+            asset_token.address.clone(),
+            payment_token.address.clone(),
+            100_i128,
+            500_i128,
+            1_000_u64,
+            0u32,
+            u64::MAX,
+        ),
+    );
+    let contract = EnglishAuctionContractClient::new(&env, &contract_id);
+    asset_token.admin.mint(&seller, &100);
+    payment_token.admin.mint(&bidder, &10_000);
+    contract.fund();
+
+    // Bid inside the anti-sniping window would extend past u64::MAX.
+    env.ledger().with_mut(|li| li.timestamp = 1_900);
+    assert!(contract.try_place_bid(&bidder, &500).is_err());
+}

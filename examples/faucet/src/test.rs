@@ -106,6 +106,32 @@ fn claim_before_cooldown_rejected() {
 }
 
 #[test]
+fn huge_cooldown_is_rejected_by_set_params() {
+    let env = Env::default();
+    let (contract, _token, _admin, _start_ts) = setup(&env);
+
+    let result = contract.try_set_params(&50, &u64::MAX);
+    assert!(result.is_err(), "an overflowing cooldown must be rejected");
+}
+
+#[test]
+fn huge_cooldown_does_not_trap_claim() {
+    let env = Env::default();
+    let (contract, token, _admin, start_ts) = setup(&env);
+
+    let user = Address::generate(&env);
+    contract.claim(&user);
+
+    // A cooldown that would overflow `last_claim + cooldown` is refused.
+    assert!(contract.try_set_params(&50, &u64::MAX).is_err());
+
+    // The original cooldown still applies and repeat claims keep working.
+    env.ledger().with_mut(|li| li.timestamp = start_ts + 3600);
+    contract.claim(&user);
+    assert_eq!(token.client.balance(&user), 200);
+}
+
+#[test]
 fn cooldown_is_per_address() {
     let env = Env::default();
     let (contract, token, _admin, _start_ts) = setup(&env);

@@ -33,9 +33,17 @@ pub enum Error {
     NotSubscribed = 5,
     SubscriptionIsNotActive = 6,
     IntervalHasNotElapsed = 7,
+    IntervalTooLarge = 8,
+    TimestampOverflow = 9,
 }
 
 const LEDGERS_PER_DAY: u32 = 17_280;
+/// Upper bound on the billing interval, in seconds (100 years).
+///
+/// Keeps `now + interval` far away from overflowing `u64` for any realistic
+/// ledger timestamp, so a careless or malicious interval cannot trap the
+/// subscription.
+pub const MAX_INTERVAL_SECONDS: u64 = 100 * 365 * 24 * 60 * 60;
 /// Renew the instance (plan and subscriptions) once fewer than this many ledgers remain.
 pub const INSTANCE_TTL_THRESHOLD: u32 = 30 * LEDGERS_PER_DAY;
 /// Renew the instance to this many ledgers.
@@ -79,7 +87,8 @@ impl SubscriptionContract {
     /// * `merchant` — address that receives the payments and may call `charge`
     /// * `token`    — contract address of the SEP-41 token to charge in
     /// * `amount`   — amount charged per interval
-    /// * `interval` — seconds between charges
+    /// * `interval` — seconds between charges; must be in
+    ///   `1..=MAX_INTERVAL_SECONDS`
     ///
     /// Runs once: merchant, token, amount and interval are fixed afterwards.
     /// Subscribers' allowances are pulled to the stored merchant, so a second
@@ -95,6 +104,9 @@ impl SubscriptionContract {
         }
         if interval == 0 {
             panic_with_error!(&env, Error::IntervalMustBePositive);
+        }
+        if interval > MAX_INTERVAL_SECONDS {
+            panic_with_error!(&env, Error::IntervalTooLarge);
         }
         env.storage().instance().set(&DataKey::Merchant, &merchant);
         env.storage().instance().set(&DataKey::Token, &token);
@@ -118,6 +130,9 @@ impl SubscriptionContract {
 
         let now = env.ledger().timestamp();
         let interval = Self::interval(env.clone());
+        let next_charge = now
+            .checked_add(interval)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::TimestampOverflow));
 
         // Pay for the first period up front, then the next one is due after a
         // full interval.
@@ -126,7 +141,7 @@ impl SubscriptionContract {
             &DataKey::Sub(subscriber.clone()),
             &Subscription {
                 active: true,
-                next_charge: now + interval,
+                next_charge,
                 charges: 1,
             },
         );
@@ -158,7 +173,9 @@ impl SubscriptionContract {
         // Advance past the current ledger timestamp so an overdue subscription
         // cannot be charged several times in a row in the same ledger.
         let interval = Self::interval(env.clone());
-        sub.next_charge = now + interval;
+        sub.next_charge = now
+            .checked_add(interval)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::TimestampOverflow));
         sub.charges += 1;
         env.storage()
             .instance()
