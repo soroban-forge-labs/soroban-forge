@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `payment-splitter` template ships a `Cargo.lock` (#788)
 - `oracle-consumer` template ships a `Cargo.lock`, so scaffolded projects build
   with `--locked` (#786)
+- `pausable` template ships a `Cargo.lock` (#787)
 ### Fixed
 
 - `flash-loan` template: the pool now extends its instance TTL on construction
