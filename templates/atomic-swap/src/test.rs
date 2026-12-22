@@ -1,6 +1,6 @@
 use super::*;
-use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{token::StellarAssetClient, token::TokenClient, Address, Env};
+use soroban_sdk::testutils::{Address as _, AuthorizedFunction, MockAuth, MockAuthInvoke};
+use soroban_sdk::{symbol_short, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal};
 
 struct Tok<'a> {
     address: Address,
@@ -28,6 +28,51 @@ fn setup(env: &Env) -> (AtomicSwapClient<'_>, Tok<'_>, Tok<'_>, Address, Address
     let alice = Address::generate(env);
     let bob = Address::generate(env);
     (swap, token_a, token_b, alice, bob)
+}
+
+#[test]
+fn records_auth_for_both_swap_parties() {
+    let env = Env::default();
+    let (swap, token_a, token_b, alice, bob) = setup(&env);
+    token_a.admin.mint(&alice, &1000);
+    token_b.admin.mint(&bob, &500);
+
+    swap.swap(&alice, &bob, &token_a.address, &token_b.address, &100, &50);
+
+    let expected = AuthorizedFunction::Contract((
+        swap.address.clone(),
+        symbol_short!("swap"),
+        (&alice, &bob, &token_a.address, &token_b.address, &100_i128, &50_i128)
+            .into_val(&env),
+    ));
+    assert!(env.auths().iter().any(|(who, invocation)| {
+        who == &alice && invocation.function == expected.clone()
+    }));
+    assert!(env.auths().iter().any(|(who, invocation)| {
+        who == &bob && invocation.function == expected
+    }));
+}
+
+#[test]
+fn wrong_signer_cannot_swap() {
+    let env = Env::default();
+    let (swap, token_a, token_b, alice, bob) = setup(&env);
+    let stranger = Address::generate(&env);
+    token_a.admin.mint(&alice, &1000);
+    token_b.admin.mint(&bob, &500);
+    env.mock_auths(&[MockAuth {
+        address: &stranger,
+        invoke: &MockAuthInvoke {
+            contract: &swap.address,
+            fn_name: "swap",
+            args: (&alice, &bob, &token_a.address, &token_b.address, 100_i128, 50_i128)
+                .into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(swap
+        .try_swap(&alice, &bob, &token_a.address, &token_b.address, &100, &50)
+        .is_err());
 }
 
 #[test]
