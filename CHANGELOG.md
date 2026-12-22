@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `nft-marketplace` template ships a `Cargo.lock` (#785)
 - `vesting` template ships a `Cargo.lock` (#794)
 - `streaming` template ships a `Cargo.lock` (#791)
+- `amm`, `allowlist-token` and `staking` templates ship a `Cargo.lock` (#777, #778, #790)
 ### Fixed
 
 - `flash-loan` template: the pool now extends its instance TTL on construction
