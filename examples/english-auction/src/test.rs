@@ -293,3 +293,42 @@ fn test_late_funding_keeps_the_full_bidding_window() {
     contract.place_bid(&bidder, &500);
     assert_eq!(contract.get_highest_bid(), (Some(bidder), 500));
 }
+
+#[test]
+fn test_settle_before_end_fails() {
+    let env = Env::default();
+    let ctx = setup(&env);
+    ctx.contract.place_bid(&ctx.bidder1, &ctx.reserve_price);
+
+    let result = ctx.contract.try_settle();
+    assert_eq!(result, Err(Ok(Error::AuctionHasNotEnded)));
+    assert_eq!(ctx.contract.get_state(), AuctionState::Open);
+}
+
+#[test]
+fn test_cancel_after_bid_fails_with_specific_error() {
+    let env = Env::default();
+    let ctx = setup(&env);
+    ctx.contract.place_bid(&ctx.bidder1, &ctx.reserve_price);
+
+    let result = ctx.contract.try_cancel();
+    assert_eq!(result, Err(Ok(Error::CannotCancelAuctionAfterABidHasBeenPlaced)));
+    assert_eq!(ctx.contract.get_state(), AuctionState::Open);
+}
+
+#[test]
+fn test_withdraw_refund_twice_fails() {
+    let env = Env::default();
+    let ctx = setup(&env);
+
+    ctx.contract.place_bid(&ctx.bidder1, &ctx.reserve_price);
+    ctx.contract.place_bid(&ctx.bidder2, &(ctx.reserve_price + 100));
+
+    // First withdraw succeeds (bidder1 was outbid).
+    ctx.contract.withdraw_refund(&ctx.bidder1);
+    assert_eq!(ctx.payment_token.client.balance(&ctx.bidder1), 10_000);
+
+    // Second withdraw has no refund entry left.
+    let result = ctx.contract.try_withdraw_refund(&ctx.bidder1);
+    assert_eq!(result, Err(Ok(Error::NoRefundAvailable)));
+}
