@@ -1146,6 +1146,10 @@ impl ForgePlugin for DeployPlugin {
             ensure_source_funded(&source, &network, auto_fund, ctx)?;
         }
 
+        // In keychain mode stellar gets the secret itself (#616); otherwise it
+        // looks the identity up by name.
+        let source_for_stellar = resolve_source_secret(&source, ctx).unwrap_or_else(|| source.clone());
+
         if dry_run {
             let wasm_path = build_if_needed(&dir, wasm_override.as_deref())?;
             let args = match upgrade_contract_id {

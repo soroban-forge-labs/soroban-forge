@@ -664,6 +664,11 @@ impl ForgePlugin for InvokePlugin {
             )
         })?;
 
+        // In keychain mode stellar gets the secret itself (#616); otherwise it
+        // looks the identity up by name.
+        let source_for_stellar = soroban_forge_deploy::resolve_source_secret(&source, ctx)
+            .unwrap_or_else(|| source.clone());
+
         // Issue #284: merge --args-file with inline args (inline wins).
         let fn_args = if let Some(args_path) = matches.get_one::<String>("args-file") {
             let file_args = load_args_file(Path::new(args_path))?;

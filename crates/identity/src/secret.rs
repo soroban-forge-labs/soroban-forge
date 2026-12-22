@@ -127,6 +127,49 @@ pub struct KeychainStore;
 pub const KEYCHAIN_SERVICE: &str = "soroban-forge";
 
 #[cfg(feature = "keychain")]
+impl KeychainStore {
+    pub fn new() -> Self {
+        KeychainStore
+    }
+}
+
+/// Stand-in for [`KeychainStore`] when the `keychain` feature is off: every
+/// call fails with a clear "not compiled in" error instead of silently
+/// falling back to the file backend.
+#[cfg(not(feature = "keychain"))]
+#[derive(Debug, Default, Clone, Copy)]
+pub struct KeychainStoreDisabled;
+
+#[cfg(not(feature = "keychain"))]
+impl KeychainStoreDisabled {
+    pub fn new() -> Self {
+        KeychainStoreDisabled
+    }
+
+    fn unavailable(name: &str) -> ForgeError {
+        ForgeError::Other(format!(
+            "identity `{name}` uses the keychain backend, but this build of soroban-forge \
+             was compiled without the `keychain` feature"
+        ))
+    }
+}
+
+#[cfg(not(feature = "keychain"))]
+impl SecretStore for KeychainStoreDisabled {
+    fn get(&self, name: &str) -> Result<String> {
+        Err(Self::unavailable(name))
+    }
+
+    fn set(&self, name: &str, _secret: &str) -> Result<()> {
+        Err(Self::unavailable(name))
+    }
+
+    fn delete(&self, name: &str) -> Result<()> {
+        Err(Self::unavailable(name))
+    }
+}
+
+#[cfg(feature = "keychain")]
 impl SecretStore for KeychainStore {
     fn get(&self, name: &str) -> Result<String> {
         let entry = keyring::Entry::new(KEYCHAIN_SERVICE, name).map_err(keychain_error(name, "open"))?;

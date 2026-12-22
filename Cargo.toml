@@ -62,6 +62,7 @@ soroban-forge-core = { path = "crates/core" }
 soroban-forge-network = { path = "crates/network" }
 soroban-forge-scaffold = { path = "crates/scaffold" }
 soroban-forge-deploy = { path = "crates/deploy" }
+soroban-forge-identity = { path = "crates/identity" }
 clap = "4.5"
 clap_complete = "4.5"
 clap_mangen = "0.2"
