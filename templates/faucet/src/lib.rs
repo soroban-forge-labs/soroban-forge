@@ -32,9 +32,13 @@ pub enum Error {
     GlobalCapReached = 5,
     AddressNotAllowed = 6,
     WindowMustBePositive = 7,
+    CooldownTooLarge = 8,
 }
 
 pub const DAY_IN_LEDGERS: u32 = 17_280;
+/// Upper bound on `cooldown_seconds` (365 days). Keeps `last_claim + cooldown`
+/// well inside `u64` so a claim can never trap on arithmetic overflow.
+pub const MAX_COOLDOWN_SECONDS: u64 = 365 * 24 * 60 * 60;
 /// Instance storage (admin and faucet settings) is bumped to this many ledgers
 /// on every state-changing call so the contract is not archived while in use.
 pub const INSTANCE_TTL: u32 = 30 * DAY_IN_LEDGERS;
@@ -164,7 +168,8 @@ impl FaucetContract {
     /// * `admin` — address that funds the faucet with tokens
     /// * `token` — contract address of the SEP-41 token to dispense
     /// * `amount_per_claim` — fixed amount sent on every successful claim
-    /// * `cooldown_seconds` — minimum time an address must wait between claims
+    /// * `cooldown_seconds` — minimum time an address must wait between claims;
+    ///   must not exceed `MAX_COOLDOWN_SECONDS`
     pub fn initialize(
         env: Env,
         admin: Address,
@@ -182,6 +187,9 @@ impl FaucetContract {
 
         if amount_per_claim <= 0 {
             panic_with_error!(&env, Error::AmountPerClaimMustBePositive);
+        }
+        if cooldown_seconds > MAX_COOLDOWN_SECONDS {
+            panic_with_error!(&env, Error::CooldownTooLarge);
         }
 
         env.storage().instance().set(&DataKey::Admin, &admin);
@@ -284,12 +292,19 @@ impl FaucetContract {
         Withdrawn { admin, amount }.publish(&env);
     }
 
+    /// Update the claim amount and cooldown. Admin only.
+    ///
+    /// `amount_per_claim` must be positive and `cooldown_seconds` must not
+    /// exceed `MAX_COOLDOWN_SECONDS`; otherwise the call reverts.
     pub fn set_params(env: Env, amount_per_claim: i128, cooldown_seconds: u64) {
         extend_instance(&env);
         let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
         admin.require_auth();
         if amount_per_claim <= 0 {
             panic_with_error!(&env, Error::AmountPerClaimMustBePositive);
+        }
+        if cooldown_seconds > MAX_COOLDOWN_SECONDS {
+            panic_with_error!(&env, Error::CooldownTooLarge);
         }
         env.storage()
             .instance()
@@ -374,7 +389,9 @@ impl FaucetContract {
 
         let key = DataKey::LastClaim(to.clone());
         if let Some(last_claim) = env.storage().persistent().get::<_, u64>(&key) {
-            if now < last_claim + cooldown {
+            // `saturating_add` keeps a large cooldown from trapping with a host
+            // overflow error; the cooldown is also bounded by `set_params`.
+            if now < last_claim.saturating_add(cooldown) {
                 panic_with_error!(&env, Error::CooldownNotElapsed);
             }
         }
@@ -453,7 +470,7 @@ impl FaucetContract {
             .persistent()
             .get::<_, u64>(&DataKey::LastClaim(addr))
         {
-            Some(last_claim) => last_claim + cooldown,
+            Some(last_claim) => last_claim.saturating_add(cooldown),
             None => 0,
         }
     }

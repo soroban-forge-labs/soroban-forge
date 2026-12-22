@@ -259,6 +259,40 @@ fn duplicate_signer_in_constructor_rejected() {
 }
 
 #[test]
+fn constructor_accepts_max_signers() {
+    let env = Env::default();
+    let account = setup(&env, MAX_SIGNERS as usize, 1);
+    let client = MultisigContractClient::new(&env, &account);
+    assert_eq!(client.threshold(), 1);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #6)")]
+fn constructor_rejects_more_than_max_signers() {
+    let env = Env::default();
+    setup(&env, MAX_SIGNERS as usize + 1, 1);
+}
+
+#[test]
+fn rotate_signers_enforces_max_signers() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let account = setup(&env, 3, 2);
+    let client = MultisigContractClient::new(&env, &account);
+
+    let too_many = generate_keys(&env, MAX_SIGNERS as usize + 1);
+    assert_eq!(
+        client.try_rotate_signers(&too_many, &1),
+        Err(contract_err(AccError::TooManySigners))
+    );
+    assert_eq!(client.threshold(), 2);
+
+    let at_limit = generate_keys(&env, MAX_SIGNERS as usize);
+    client.rotate_signers(&at_limit, &1);
+    assert_eq!(client.threshold(), 1);
+}
+
+#[test]
 fn threshold_getter_works() {
     let env = Env::default();
     let account = setup(&env, 3, 2);

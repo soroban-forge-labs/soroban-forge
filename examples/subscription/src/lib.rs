@@ -33,6 +33,8 @@ pub enum Error {
     NotSubscribed = 5,
     SubscriptionIsNotActive = 6,
     IntervalHasNotElapsed = 7,
+    IntervalTooLarge = 8,
+    NextChargeOverflow = 9,
 }
 
 const LEDGERS_PER_DAY: u32 = 17_280;
@@ -96,6 +98,9 @@ impl SubscriptionContract {
         if interval == 0 {
             panic_with_error!(&env, Error::IntervalMustBePositive);
         }
+        if interval > u64::MAX / 2 {
+            panic_with_error!(&env, Error::IntervalTooLarge);
+        }
         env.storage().instance().set(&DataKey::Merchant, &merchant);
         env.storage().instance().set(&DataKey::Token, &token);
         env.storage().instance().set(&DataKey::Amount, &amount);
@@ -118,6 +123,9 @@ impl SubscriptionContract {
 
         let now = env.ledger().timestamp();
         let interval = Self::interval(env.clone());
+        let next_charge = now
+            .checked_add(interval)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NextChargeOverflow));
 
         // Pay for the first period up front, then the next one is due after a
         // full interval.
@@ -126,7 +134,7 @@ impl SubscriptionContract {
             &DataKey::Sub(subscriber.clone()),
             &Subscription {
                 active: true,
-                next_charge: now + interval,
+                next_charge,
                 charges: 1,
             },
         );
@@ -158,7 +166,9 @@ impl SubscriptionContract {
         // Advance past the current ledger timestamp so an overdue subscription
         // cannot be charged several times in a row in the same ledger.
         let interval = Self::interval(env.clone());
-        sub.next_charge = now + interval;
+        sub.next_charge = now
+            .checked_add(interval)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NextChargeOverflow));
         sub.charges += 1;
         env.storage()
             .instance()
