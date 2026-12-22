@@ -4,7 +4,7 @@ use super::*;
 use soroban_sdk::{
     contract, contractimpl, symbol_short,
     testutils::{Address as _, Ledger as _},
-    vec, Address, BytesN, Env, IntoVal, Symbol, Val, Vec,
+    vec, Address, AuthorizedFunction, BytesN, Env, IntoVal, Symbol, Val, Vec,
 };
 
 #[contract]
@@ -103,6 +103,24 @@ fn test_queue_and_execute_after_delay() {
         &ctx.min_delay,
         &salt,
     );
+
+    assert!(env.auths().iter().any(|(address, invocation)| {
+        address == &ctx.proposer
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    ctx.contract_id.clone(),
+                    symbol_short!("queue"),
+                    (
+                        &ctx.proposer,
+                        &ctx.target_id,
+                        &fn_name,
+                        &args,
+                        &ctx.min_delay,
+                        &salt,
+                    )
+                        .into_val(&env),
+                ))
+    }));
 
     // Verify initial status is Waiting
     assert_eq!(
