@@ -1,3 +1,4 @@
+maturity = "example"
 description = "SEP-41 fungible token (soroban_sdk::token::TokenInterface)"
 
 [[variable]]

@@ -1,3 +1,4 @@
+maturity = "example"
 description = "minimal greeter contract (recommended starting point)"
 
 [post_generate]

@@ -1,1 +1,2 @@
+maturity = "example"
 description = "over-collateralised lending pool scaffold with oracle pricing"

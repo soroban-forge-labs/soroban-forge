@@ -1,1 +1,2 @@
+maturity = "example"
 description = "passkey smart wallet scaffold for WebAuthn authorization"

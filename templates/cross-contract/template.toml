@@ -1,3 +1,4 @@
+maturity = "example"
 description = "cross-contract calls with authorization propagation (two-contract workspace)"
 
 [post_generate]
