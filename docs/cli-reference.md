@@ -61,6 +61,7 @@ scaffolding.
   - `--out-dir <dir>` (alias `--output`) — target directory for generated bindings. Defaults to `bindings/<contract_name>`.
   - `--package-name <name>` — npm package name for the generated `package.json`. Validated as a legal npm package name. Defaults to `@soroban-contracts/<name>`.
   - `--react` — additionally emits `src/hooks.ts` (one typed hook per entrypoint) and is strictly opt-in.
+  - `--dry-run` — print the resolved wasm, output directory and `stellar` command without running it or writing anything. Honors `--json`.
 - `soroban-forge bindings python [--path <dir>] [--wasm <path>] [--output <dir>] [--force] [--package-name <name>] [--contract <crate>]` — generate `client.py`, a typed Python client, from the built contract wasm; the generated client delegates to the official `stellar-sdk` package. Takes the same flags as `bindings-py`.
 - `soroban-forge bindings-py [--path <dir>] [--wasm <path>] [--output <dir>] [--force] [--package-name <name>] [--contract <crate>]` — the same generator as `bindings python`, kept as a top-level command (alias `bindings-python`) for backwards compatibility. See `crates/binding-py/README.md` for why it is not only `bindings py`.
 - `soroban-forge spec [<contract-id>] [--format <format>] [--path <dir>] [--wasm <path>] [--network <n>]` — print
