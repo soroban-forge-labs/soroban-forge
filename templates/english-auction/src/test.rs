@@ -54,7 +54,7 @@ fn setup(env: &Env) -> TestContext<'_> {
 
     let contract_id = env.register(
         EnglishAuctionContract,
-        (seller.clone(), asset_token.address.clone(), payment_token.address.clone(), asset_amount, reserve_price, duration, 0, 0),
+        (seller.clone(), asset_token.address.clone(), payment_token.address.clone(), asset_amount, reserve_price, duration, 0u32, 0u64),
     );
     let contract_address = contract_id.clone();
     let contract = EnglishAuctionContractClient::new(env, &contract_id);
@@ -233,7 +233,7 @@ fn test_refund_fails_does_not_block_new_bid() {
 
     let contract_id = env.register(
         EnglishAuctionContract,
-        (seller.clone(), asset_token.address.clone(), payment_token.address.clone(), asset_amount, reserve_price, duration, 0, 0),
+        (seller.clone(), asset_token.address.clone(), payment_token.address.clone(), asset_amount, reserve_price, duration, 0u32, 0u64),
     );
     let contract = EnglishAuctionContractClient::new(&env, &contract_id);
 
@@ -278,7 +278,7 @@ fn test_late_funding_keeps_the_full_bidding_window() {
     let bidder = Address::generate(&env);
     let contract_id = env.register(
         EnglishAuctionContract,
-        (seller.clone(), asset_token.address.clone(), payment_token.address.clone(), 100, 500, 1_000, 0, 0),
+        (seller.clone(), asset_token.address.clone(), payment_token.address.clone(), 100_i128, 500_i128, 1_000_u64, 0u32, 0u64),
     );
     let contract = EnglishAuctionContractClient::new(&env, &contract_id);
     asset_token.admin.mint(&seller, &100);
