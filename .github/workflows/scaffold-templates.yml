@@ -34,6 +34,24 @@ jobs:
         run: |
           templates=$(./target/release/soroban-forge new --list-templates --json | jq -c '[.[].name]')
           echo "templates=$templates" >> "$GITHUB_OUTPUT"
+      - name: Verify templates use the shared release profile partial
+        # The release profile lives in templates/_partials/release-profile.toml
+        # and compose_partials splices it into the marker every Cargo.toml.hbs
+        # must carry. An inlined [profile.release] drifts silently when the
+        # shared partial changes, so reject it here.
+        run: |
+          failed=0
+          for manifest in templates/*/Cargo.toml.hbs; do
+            if grep -Eq '^\[profile\.release\]' "$manifest"; then
+              echo "::error::$manifest defines [profile.release] inline; use the # soroban-forge:partial:release-profile marker"
+              failed=1
+            fi
+            if ! grep -Fq '# soroban-forge:partial:release-profile' "$manifest"; then
+              echo "::error::$manifest is missing the # soroban-forge:partial:release-profile marker"
+              failed=1
+            fi
+          done
+          exit "$failed"
       - name: Verify newly-added templates ship a lockfile
         # A scaffolded project without a Cargo.lock.hbs resolves dependency
         # versions at build time, so it can break without any change in
