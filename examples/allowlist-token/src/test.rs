@@ -40,25 +40,47 @@ fn has_event(env: &Env, name: &str) -> bool {
     false
 }
 
-fn assert_authorized_by(env: &Env, address: &Address) { assert!(env.auths().iter().any(|(who, _)| who == address)); }
+fn assert_authorized_by(env: &Env, address: &Address) {
+    assert!(env.auths().iter().any(|(who, _)| who == address));
+}
 
 #[test]
 fn records_auth_for_every_authorized_entrypoint() {
-    let env = Env::default(); let (client, admin, alice, bob) = setup(&env); let token = token(&env, &client); let spender = Address::generate(&env);
+    let env = Env::default();
+    let (client, admin, alice, bob) = setup(&env);
+    let token = token(&env, &client);
+    let spender = Address::generate(&env);
     for who in [&alice, &bob, &spender] { client.add_to_allowlist(&admin, who); }
-    client.mint(&admin, &alice, &1_000); assert_authorized_by(&env, &admin);
-    client.remove_from_allowlist(&admin, &bob); assert_authorized_by(&env, &admin); client.add_to_allowlist(&admin, &bob);
-    client.approve(&alice, &spender, &400, &200); assert_authorized_by(&env, &alice);
-    token.transfer(&alice, &bob, &100); assert_authorized_by(&env, &alice);
-    token.transfer_from(&spender, &alice, &bob, &100); assert_authorized_by(&env, &spender);
-    token.burn(&alice, &100); assert_authorized_by(&env, &alice); token.burn_from(&spender, &alice, &100); assert_authorized_by(&env, &spender);
-    client.propose_admin(&alice); assert_authorized_by(&env, &admin); client.accept_admin(); assert_authorized_by(&env, &alice);
+    client.mint(&admin, &alice, &1_000);
+    assert_authorized_by(&env, &admin);
+    client.remove_from_allowlist(&admin, &bob);
+    assert_authorized_by(&env, &admin);
+    client.add_to_allowlist(&admin, &bob);
+    client.approve(&alice, &spender, &400, &200);
+    assert_authorized_by(&env, &alice);
+    token.transfer(&alice, &bob, &100);
+    assert_authorized_by(&env, &alice);
+    token.transfer_from(&spender, &alice, &bob, &100);
+    assert_authorized_by(&env, &spender);
+    token.burn(&alice, &100);
+    assert_authorized_by(&env, &alice);
+    token.burn_from(&spender, &alice, &100);
+    assert_authorized_by(&env, &spender);
+    client.propose_admin(&alice);
+    assert_authorized_by(&env, &admin);
+    client.accept_admin();
+    assert_authorized_by(&env, &alice);
 }
 
 #[test]
 fn wrong_signer_cannot_add_to_allowlist() {
-    let env = Env::default(); let (client, admin, alice, bob) = setup(&env); let stranger = Address::generate(&env);
-    env.mock_auths(&[MockAuth { address: &stranger, invoke: &MockAuthInvoke { contract: &client.address, fn_name: "add_to_allowlist", args: (&admin, &bob).into_val(&env), sub_invokes: &[] } }]);
+    let env = Env::default();
+    let (client, admin, alice, bob) = setup(&env);
+    let stranger = Address::generate(&env);
+    env.mock_auths(&[MockAuth { address: &stranger, invoke: &MockAuthInvoke {
+        contract: &client.address, fn_name: "add_to_allowlist",
+        args: (&admin, &bob).into_val(&env), sub_invokes: &[],
+    }}]);
     assert!(client.try_add_to_allowlist(&alice, &bob).is_err());
 }
 
@@ -303,10 +325,32 @@ fn mint_overflow_returns_contract_error() {
     assert_eq!(client.balance(&alice), i128::MAX);
     assert_eq!(client.total_supply(), i128::MAX);
 
-    // Minting one more unit would overflow the balance and the supply.
-    assert!(client.try_mint(&admin, &alice, &1).is_err());
+    // Minting even one more unit would overflow the balance and the supply.
+    assert_eq!(
+        client.try_mint(&admin, &alice, &1),
+        Err(Ok(Error::Overflow))
+    );
     assert_eq!(client.balance(&alice), i128::MAX);
     assert_eq!(client.total_supply(), i128::MAX);
+}
+
+#[test]
+fn transfer_overflow_returns_contract_error() {
+    let env = Env::default();
+    let (client, admin, alice, bob) = setup(&env);
+
+    client.add_to_allowlist(&admin, &alice);
+    client.add_to_allowlist(&admin, &bob);
+    client.mint(&admin, &alice, &i128::MAX);
+    client.mint(&admin, &bob, &1);
+
+    // Bob already holds 1, so receiving i128::MAX would overflow his balance.
+    assert_eq!(
+        client.try_transfer(&alice, &bob, &i128::MAX),
+        Err(Ok(Error::Overflow))
+    );
+    assert_eq!(client.balance(&alice), i128::MAX);
+    assert_eq!(client.balance(&bob), 1);
 }
 
 #[test]

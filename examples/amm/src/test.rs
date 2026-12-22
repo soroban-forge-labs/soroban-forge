@@ -4,6 +4,7 @@ use soroban_sdk::testutils::{Address as _, Events as _, Ledger};
 use soroban_sdk::{
     token::StellarAssetClient, token::TokenClient, Address, Env, Symbol, TryFromVal, Val, Vec,
 };
+use soroban_sdk::IntoVal;
 
 /// Decode the last published event into (name, topic address, data values).
 fn last_event(env: &Env) -> (Symbol, Address, Vec<Val>) {
@@ -13,6 +14,33 @@ fn last_event(env: &Env) -> (Symbol, Address, Vec<Val>) {
     let to = Address::try_from_val(env, &topics.get(1).unwrap()).unwrap();
     let data = Vec::<Val>::try_from_val(env, &data).unwrap();
     (name, to, data)
+}
+
+/// Assert the last published event has exactly the given topics and data.
+fn assert_last_event(env: &Env, expected_name: &str, expected_to: &Address, expected_data: &[Val]) {
+    let events = env.events().all();
+    let (contract, topics, data) = events.iter().last().unwrap();
+    assert_eq!(topics.len(), 2, "event must have exactly two topics");
+    assert_eq!(
+        Symbol::try_from_val(env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(env, expected_name),
+        "unexpected event name topic"
+    );
+    assert_eq!(
+        Address::try_from_val(env, &topics.get(1).unwrap()).unwrap(),
+        *expected_to,
+        "unexpected event address topic"
+    );
+    let data = Vec::<Val>::try_from_val(env, &data).unwrap();
+    assert_eq!(data.len(), expected_data.len(), "unexpected event data length");
+    for (i, expected) in expected_data.iter().enumerate() {
+        assert_eq!(
+            data.get(i as u32).unwrap(),
+            *expected,
+            "unexpected event data at index {i}"
+        );
+    }
+    let _ = contract;
 }
 
 /// A registered Stellar Asset Contract plus a client to mint with.
@@ -286,6 +314,56 @@ fn instance_storage_outlives_the_default_ttl() {
 
     let ttl = env.as_contract(&pool.address, || env.storage().instance().get_ttl());
     assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+}
+
+#[test]
+fn deposit_publishes_exact_event() {
+    let env = Env::default();
+    let (pool, token_a, token_b, alice) = setup(&env);
+    token_a.admin.mint(&alice, &2_000);
+    token_b.admin.mint(&alice, &2_000);
+
+    let minted = pool.deposit(&alice, &1_000, &1_000, &1_000, &1_000);
+    assert_last_event(
+        &env,
+        "deposit",
+        &alice,
+        &[1_000i128.into_val(&env), 1_000i128.into_val(&env), minted.into_val(&env)],
+    );
+}
+
+#[test]
+fn swap_publishes_exact_event() {
+    let env = Env::default();
+    let (pool, token_a, token_b, alice) = setup(&env);
+    token_a.admin.mint(&alice, &2_000);
+    token_b.admin.mint(&alice, &2_000);
+    pool.deposit(&alice, &1_000, &1_000, &1_000, &1_000);
+
+    let spent = pool.swap(&alice, &false, &100, &1_000);
+    assert_last_event(
+        &env,
+        "swap",
+        &alice,
+        &[false.into_val(&env), spent.into_val(&env), 100i128.into_val(&env)],
+    );
+}
+
+#[test]
+fn withdraw_publishes_exact_event() {
+    let env = Env::default();
+    let (pool, token_a, token_b, alice) = setup(&env);
+    token_a.admin.mint(&alice, &2_000);
+    token_b.admin.mint(&alice, &2_000);
+    let minted = pool.deposit(&alice, &1_000, &1_000, &1_000, &1_000);
+
+    let (out_a, out_b) = pool.withdraw(&alice, &minted, &1, &1);
+    assert_last_event(
+        &env,
+        "withdraw",
+        &alice,
+        &[minted.into_val(&env), out_a.into_val(&env), out_b.into_val(&env)],
+    );
 }
 
 #[test]

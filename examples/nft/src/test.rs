@@ -39,7 +39,9 @@ fn mint_and_owner_of() {
         address == &admin
             && invocation.function
                 == AuthorizedFunction::Contract((
-                    nft.address.clone(), symbol_short!("mint"), (&alice, &101, &uri).into_val(&env),
+                    nft.address.clone(),
+                    symbol_short!("mint"),
+                    (&alice, &101, &uri).into_val(&env),
                 ))
     }));
 
@@ -62,11 +64,15 @@ fn transfer() {
     assert_eq!(nft.balance_of(&bob), 0);
 
     nft.transfer(&alice, &bob, &1);
+
     assert!(env.auths().iter().any(|(address, invocation)| {
         address == &alice
-            && invocation.function == AuthorizedFunction::Contract((
-                nft.address.clone(), symbol_short!("transfer"), (&alice, &bob, &1).into_val(&env),
-            ))
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    nft.address.clone(),
+                    symbol_short!("transfer"),
+                    (&alice, &bob, &1).into_val(&env),
+                ))
     }));
 
     assert_eq!(nft.owner_of(&1), bob);
@@ -103,9 +109,12 @@ fn burn() {
     nft.burn(&alice, &1);
     assert!(env.auths().iter().any(|(address, invocation)| {
         address == &alice
-            && invocation.function == AuthorizedFunction::Contract((
-                nft.address.clone(), symbol_short!("burn"), (&alice, &1).into_val(&env),
-            ))
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    nft.address.clone(),
+                    symbol_short!("burn"),
+                    (&alice, &1).into_val(&env),
+                ))
     }));
     assert_eq!(nft.balance_of(&alice), 0);
 }
@@ -147,11 +156,15 @@ fn approve_single_token() {
 
     nft.mint(&alice, &1, &uri);
     nft.approve(&alice, &bob, &1);
+
     assert!(env.auths().iter().any(|(address, invocation)| {
         address == &alice
-            && invocation.function == AuthorizedFunction::Contract((
-                nft.address.clone(), symbol_short!("approve"), (&bob, &1).into_val(&env),
-            ))
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    nft.address.clone(),
+                    symbol_short!("approve"),
+                    (&bob, &1).into_val(&env),
+                ))
     }));
 
     assert_eq!(nft.get_approved(&1), Some(bob.clone()));
@@ -247,11 +260,15 @@ fn set_approval_for_all() {
     let bob = Address::generate(&env);
 
     nft.set_approval_for_all(&alice, &bob, &true);
+
     assert!(env.auths().iter().any(|(address, invocation)| {
         address == &alice
-            && invocation.function == AuthorizedFunction::Contract((
-                nft.address.clone(), symbol_short!("set_approval_for_all"), (&bob, &true).into_val(&env),
-            ))
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    nft.address.clone(),
+                    symbol_short!("set_approval_for_all"),
+                    (&bob, &true).into_val(&env),
+                ))
     }));
 
     assert_eq!(nft.is_approved_for_all(&alice, &bob), true);

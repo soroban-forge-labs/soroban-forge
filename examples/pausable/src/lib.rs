@@ -117,6 +117,24 @@ pub struct AdminProposalCancelled {
     pub pending: Address,
 }
 
+/// Emitted when `increment` updates the counter.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Incremented {
+    #[topic]
+    pub admin: Address,
+    pub by: u32,
+    pub new_count: u32,
+}
+
+/// Emitted when `reset` puts the counter back to zero.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Reset {
+    #[topic]
+    pub admin: Address,
+}
+
 #[contract]
 pub struct PausableContract;
 
@@ -215,7 +233,8 @@ impl PausableContract {
     }
 
     /// Guarded example entrypoint: add `by` to the counter and return the new
-    /// value. Rejected with [`Error::Paused`] while paused.
+    /// value. Rejected with [`Error::Paused`] while paused. Publishes an
+    /// [`Incremented`] event on success.
     pub fn increment(env: Env, by: u32) -> Result<u32, Error> {
         require_not_paused(&env)?;
         let next = Self::count(env.clone())
@@ -223,17 +242,26 @@ impl PausableContract {
             .ok_or(Error::Overflow)?;
         env.storage().instance().set(&DataKey::Count, &next);
         extend_instance_ttl(&env);
+        Incremented {
+            admin: read_admin(&env),
+            by,
+            new_count: next,
+        }
+        .publish(&env);
         Ok(next)
     }
 
     /// Guarded admin entrypoint: put the counter back to zero. Being
     /// admin-only does not exempt it from the breaker — the pause check comes
-    /// first, so a paused contract stays frozen even for the admin.
+    /// first, so a paused contract stays frozen even for the admin. Publishes
+    /// a [`Reset`] event on success.
     pub fn reset(env: Env) -> Result<(), Error> {
         require_not_paused(&env)?;
-        read_admin(&env).require_auth();
+        let admin = read_admin(&env);
+        admin.require_auth();
         env.storage().instance().set(&DataKey::Count, &0u32);
         extend_instance_ttl(&env);
+        Reset { admin }.publish(&env);
         Ok(())
     }
 

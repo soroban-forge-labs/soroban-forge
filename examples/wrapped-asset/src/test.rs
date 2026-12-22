@@ -104,16 +104,45 @@ fn total_supply_always_matches_locked_underlying() {
 }
 
 #[test]
-#[should_panic]
-fn wrap_overflowing_balance_fails() {
+fn wrap_overflowing_total_supply_returns_overflow_error() {
     let env = Env::default();
     let (contract, token) = setup(&env);
 
-    let user = Address::generate(&env);
-    token.admin.mint(&user, &i128::MAX);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    token.admin.mint(&alice, &i128::MAX);
+    token.admin.mint(&bob, &1);
 
-    contract.wrap(&user, &1);
-    contract.wrap(&user, &1);
+    contract.wrap(&alice, &i128::MAX);
+    assert_eq!(contract.total_supply(), i128::MAX);
+
+    let result = contract.try_wrap(&bob, &1);
+    assert_eq!(result, Err(Ok(Error::Overflow)));
+    assert_eq!(contract.total_supply(), i128::MAX);
+    assert_eq!(contract.balance_of(&bob), 0);
+}
+
+#[test]
+fn wrap_overflowing_balance_returns_overflow_error() {
+    let env = Env::default();
+    let (contract, token) = setup(&env);
+
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    token.admin.mint(&alice, &i128::MAX);
+    token.admin.mint(&bob, &1);
+
+    contract.wrap(&alice, &i128::MAX);
+    // Move a single unit to bob so his balance is 1, then have him wrap
+    // i128::MAX - 1 more: the total supply fits, but his balance would not.
+    let wrapper_token = TokenClient::new(&env, &contract.address);
+    wrapper_token.transfer(&alice, &bob, &1);
+    assert_eq!(contract.balance_of(&bob), 1);
+
+    token.admin.mint(&bob, &(i128::MAX - 1));
+    let result = contract.try_wrap(&bob, &(i128::MAX - 1));
+    assert_eq!(result, Err(Ok(Error::Overflow)));
+    assert_eq!(contract.balance_of(&bob), 1);
 }
 
 #[test]

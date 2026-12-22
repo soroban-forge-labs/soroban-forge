@@ -81,12 +81,11 @@ fn admin_authorizations_are_recorded_and_wrong_entrant_is_rejected() {
     let entrant = Address::generate(&env);
     let stranger = Address::generate(&env);
     let nonce = BytesN::from_array(&env, &[7_u8; 32]);
-    let commitment = commit(&env, &entrant, &nonce);
     env.mock_auths(&[MockAuth {
         address: &stranger,
-        invoke: &MockAuthInvoke { contract: &contract.address, fn_name: "enter", args: (&entrant, &commitment).into_val(&env), sub_invokes: &[] },
+        invoke: &MockAuthInvoke { contract: &contract.address, fn_name: "enter", args: (&entrant, &commit(&env, &entrant, &nonce)).into_val(&env), sub_invokes: &[] },
     }]);
-    assert!(contract.try_enter(&entrant, &commitment).is_err());
+    assert!(contract.try_enter(&entrant, &commit(&env, &entrant, &nonce)).is_err());
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
-use soroban_sdk::testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke};
-use soroban_sdk::{Address, Env, IntoVal};
+use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke};
+use soroban_sdk::{Address, Env, IntoVal, Symbol, TryIntoVal};
 
 fn setup(env: &Env) -> (PausableContractClient<'_>, Address) {
     env.mock_all_auths();
@@ -26,6 +26,25 @@ fn admin_can_pause() {
     client.pause();
 
     assert!(client.is_paused());
+}
+
+#[test]
+fn pause_emits_paused_event() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+
+    client.pause();
+
+    let events = env.events().all();
+    assert_eq!(events.len(), 1);
+    let (contract, topics, data) = events.get(0).unwrap();
+    assert_eq!(contract, client.address);
+    assert_eq!(
+        topics,
+        (Symbol::new(&env, "paused"),).into_val(&env)
+    );
+    let data: () = data.try_into_val(&env).unwrap();
+    assert_eq!(data, ());
 }
 
 #[test]
@@ -54,6 +73,26 @@ fn admin_can_unpause_and_guarded_entrypoints_work_again() {
     assert_eq!(client.increment(&2), 2);
     client.reset();
     assert_eq!(client.count(), 0);
+}
+
+#[test]
+fn unpause_emits_unpaused_event() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+    client.pause();
+
+    client.unpause();
+
+    let events = env.events().all();
+    assert_eq!(events.len(), 2);
+    let (contract, topics, data) = events.get(1).unwrap();
+    assert_eq!(contract, client.address);
+    assert_eq!(
+        topics,
+        (Symbol::new(&env, "unpaused"),).into_val(&env)
+    );
+    let data: () = data.try_into_val(&env).unwrap();
+    assert_eq!(data, ());
 }
 
 #[test]
@@ -172,6 +211,45 @@ fn increment_overflow_returns_error_and_leaves_count_unchanged() {
 }
 
 #[test]
+fn increment_publishes_event() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+
+    client.increment(&5);
+
+    let events = env.events().all();
+    let last = events.last().expect("increment must publish an event");
+    assert_eq!(
+        last,
+        (
+            client.address.clone(),
+            (symbol_short!("increment"),).into_val(&env),
+            5u32.into_val(&env),
+        )
+    );
+}
+
+#[test]
+fn reset_publishes_event() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+    assert_eq!(client.increment(&5), 5);
+
+    client.reset();
+
+    let events = env.events().all();
+    let last = events.last().expect("reset must publish an event");
+    assert_eq!(
+        last,
+        (
+            client.address.clone(),
+            (symbol_short!("reset"),).into_val(&env),
+            0u32.into_val(&env),
+        )
+    );
+}
+
+#[test]
 fn propose_sets_pending_admin() {
     let env = Env::default();
     let (client, admin) = setup(&env);
@@ -179,6 +257,26 @@ fn propose_sets_pending_admin() {
     client.propose_admin(&new_admin);
     assert_eq!(client.pending_admin(), Some(new_admin));
     assert_eq!(client.admin(), admin);
+}
+
+#[test]
+fn propose_admin_emits_admin_proposed_event() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+    let new_admin = Address::generate(&env);
+
+    client.propose_admin(&new_admin);
+
+    let events = env.events().all();
+    assert_eq!(events.len(), 1);
+    let (contract, topics, data) = events.get(0).unwrap();
+    assert_eq!(contract, client.address);
+    assert_eq!(
+        topics,
+        (Symbol::new(&env, "admin_proposed"),).into_val(&env)
+    );
+    let data: Address = data.try_into_val(&env).unwrap();
+    assert_eq!(data, new_admin);
 }
 
 #[test]
@@ -190,6 +288,27 @@ fn pending_admin_can_accept() {
     client.accept_admin();
     assert_eq!(client.admin(), new_admin);
     assert_eq!(client.pending_admin(), None);
+}
+
+#[test]
+fn accept_admin_emits_admin_changed_event() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+    let new_admin = Address::generate(&env);
+    client.propose_admin(&new_admin);
+
+    client.accept_admin();
+
+    let events = env.events().all();
+    assert_eq!(events.len(), 2);
+    let (contract, topics, data) = events.get(1).unwrap();
+    assert_eq!(contract, client.address);
+    assert_eq!(
+        topics,
+        (Symbol::new(&env, "admin_changed"),).into_val(&env)
+    );
+    let data: Address = data.try_into_val(&env).unwrap();
+    assert_eq!(data, new_admin);
 }
 
 #[test]
@@ -205,6 +324,27 @@ fn admin_can_cancel_proposal() {
         client.try_accept_admin().unwrap_err(),
         Ok(Error::NoPendingAdmin)
     );
+}
+
+#[test]
+fn cancel_admin_proposal_emits_admin_proposal_cancelled_event() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+    let new_admin = Address::generate(&env);
+    client.propose_admin(&new_admin);
+
+    client.cancel_admin_proposal();
+
+    let events = env.events().all();
+    assert_eq!(events.len(), 2);
+    let (contract, topics, data) = events.get(1).unwrap();
+    assert_eq!(contract, client.address);
+    assert_eq!(
+        topics,
+        (Symbol::new(&env, "admin_proposal_cancelled"),).into_val(&env)
+    );
+    let data: () = data.try_into_val(&env).unwrap();
+    assert_eq!(data, ());
 }
 
 #[test]

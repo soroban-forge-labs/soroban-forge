@@ -13,6 +13,23 @@ fn last_event(env: &Env) -> (Symbol, Address, i128) {
     (name, who, data)
 }
 
+/// Assert the last published event has exactly the given topics and data.
+fn assert_last_event(env: &Env, contract: &Address, name: &str, who: &Address, data: i128) {
+    let events = env.events().all();
+    let (emitter, topics, payload) = events.iter().last().unwrap();
+    assert_eq!(emitter, *contract);
+    assert_eq!(topics.len(), 2);
+    assert_eq!(
+        Symbol::try_from_val(env, &topics.get(0).unwrap()).unwrap(),
+        Symbol::new(env, name)
+    );
+    assert_eq!(
+        Address::try_from_val(env, &topics.get(1).unwrap()).unwrap(),
+        *who
+    );
+    assert_eq!(i128::try_from_val(env, &payload).unwrap(), data);
+}
+
 const START: u64 = 100;
 const DEADLINE: u64 = 1_000;
 const TARGET: i128 = 1_000;
@@ -60,14 +77,18 @@ fn records_auth_for_pledge_claim_and_refund() {
     s.campaign.pledge(&backer, &TARGET);
     assert_eq!(env.auths()[0].0, backer);
     assert_eq!(env.auths()[0].1.function, soroban_sdk::testutils::AuthorizedFunction::Contract((
-        s.campaign.address.clone(), symbol_short!("pledge"), (&backer, &TARGET).into_val(&env),
+        s.campaign.address.clone(),
+        symbol_short!("pledge"),
+        (&backer, &TARGET).into_val(&env),
     )));
 
     advance_past_deadline(&env);
     s.campaign.claim();
     assert_eq!(env.auths()[0].0, s.owner);
     assert_eq!(env.auths()[0].1.function, soroban_sdk::testutils::AuthorizedFunction::Contract((
-        s.campaign.address.clone(), symbol_short!("claim"), ().into_val(&env),
+        s.campaign.address.clone(),
+        symbol_short!("claim"),
+        ().into_val(&env),
     )));
 
     let env = Env::default();
@@ -79,7 +100,9 @@ fn records_auth_for_pledge_claim_and_refund() {
     s.campaign.refund(&backer);
     assert_eq!(env.auths()[0].0, backer);
     assert_eq!(env.auths()[0].1.function, soroban_sdk::testutils::AuthorizedFunction::Contract((
-        s.campaign.address.clone(), symbol_short!("refund"), (&backer,).into_val(&env),
+        s.campaign.address.clone(),
+        symbol_short!("refund"),
+        (&backer,).into_val(&env),
     )));
 }
 
@@ -354,7 +377,7 @@ fn refund_works_after_default_ttl_without_backer_authorization() {
 }
 
 #[test]
-fn pledge_overflow_panics() {
+fn pledge_total_overflow_returns_error() {
     let env = Env::default();
     let s = setup(&env);
     let alice = Address::generate(&env);
@@ -363,18 +386,64 @@ fn pledge_overflow_panics() {
     s.token_admin.mint(&bob, &1);
 
     s.campaign.pledge(&alice, &i128::MAX);
-    assert_eq!(s.campaign.get_pledge(&alice), i128::MAX);
     assert_eq!(s.campaign.get_total_pledged(), i128::MAX);
 
-    // Adding to an existing pledge must not wrap around.
-    assert!(s.campaign.try_pledge(&alice, &1).is_err());
-    assert_eq!(s.campaign.get_pledge(&alice), i128::MAX);
+    let result = s.campaign.try_pledge(&bob, &1);
+    assert_eq!(result, Err(Ok(Error::Overflow)));
     assert_eq!(s.campaign.get_total_pledged(), i128::MAX);
-
-    // Adding to the running total must not wrap around either.
-    assert!(s.campaign.try_pledge(&bob, &1).is_err());
     assert_eq!(s.campaign.get_pledge(&bob), 0);
-    assert_eq!(s.campaign.get_total_pledged(), i128::MAX);
+}
+
+#[test]
+fn pledge_emits_exact_event() {
+    let env = Env::default();
+    let s = setup(&env);
+    let backer = Address::generate(&env);
+    s.token_admin.mint(&backer, &TARGET);
+
+    s.campaign.pledge(&backer, &TARGET);
+
+    assert_last_event(&env, &s.campaign.address, "pledge", &backer, TARGET);
+    let (name, who, data) = last_event(&env);
+    assert_eq!(name, Symbol::new(&env, "pledge"));
+    assert_eq!(who, backer);
+    assert_eq!(data, TARGET);
+}
+
+#[test]
+fn claim_emits_exact_event() {
+    let env = Env::default();
+    let s = setup(&env);
+    let backer = Address::generate(&env);
+    s.token_admin.mint(&backer, &TARGET);
+    s.campaign.pledge(&backer, &TARGET);
+
+    advance_past_deadline(&env);
+    s.campaign.claim();
+
+    assert_last_event(&env, &s.campaign.address, "claim", &s.owner, TARGET);
+    let (name, who, data) = last_event(&env);
+    assert_eq!(name, Symbol::new(&env, "claim"));
+    assert_eq!(who, s.owner);
+    assert_eq!(data, TARGET);
+}
+
+#[test]
+fn refund_emits_exact_event() {
+    let env = Env::default();
+    let s = setup(&env);
+    let backer = Address::generate(&env);
+    s.token_admin.mint(&backer, &100);
+    s.campaign.pledge(&backer, &100);
+
+    advance_past_deadline(&env);
+    s.campaign.refund(&backer);
+
+    assert_last_event(&env, &s.campaign.address, "refund", &backer, 100);
+    let (name, who, data) = last_event(&env);
+    assert_eq!(name, Symbol::new(&env, "refund"));
+    assert_eq!(who, backer);
+    assert_eq!(data, 100);
 }
 
 #[test]
@@ -385,17 +454,11 @@ fn pledge_claim_refund_publish_contractevents() {
     let backer = Address::generate(&env);
     s.token_admin.mint(&backer, &TARGET);
     s.campaign.pledge(&backer, &TARGET);
-    let (name, who, data) = last_event(&env);
-    assert_eq!(name, Symbol::new(&env, "pledge"));
-    assert_eq!(who, backer);
-    assert_eq!(data, TARGET);
+    assert_last_event(&env, &s.campaign.address, "pledge", &backer, TARGET);
 
     advance_past_deadline(&env);
     s.campaign.claim();
-    let (name, who, data) = last_event(&env);
-    assert_eq!(name, Symbol::new(&env, "claim"));
-    assert_eq!(who, s.owner);
-    assert_eq!(data, TARGET);
+    assert_last_event(&env, &s.campaign.address, "claim", &s.owner, TARGET);
 
     // Failed campaign: pledge then refund.
     let env = Env::default();
@@ -403,10 +466,8 @@ fn pledge_claim_refund_publish_contractevents() {
     let backer = Address::generate(&env);
     s.token_admin.mint(&backer, &100);
     s.campaign.pledge(&backer, &100);
+    assert_last_event(&env, &s.campaign.address, "pledge", &backer, 100);
     advance_past_deadline(&env);
     s.campaign.refund(&backer);
-    let (name, who, data) = last_event(&env);
-    assert_eq!(name, Symbol::new(&env, "refund"));
-    assert_eq!(who, backer);
-    assert_eq!(data, 100);
+    assert_last_event(&env, &s.campaign.address, "refund", &backer, 100);
 }

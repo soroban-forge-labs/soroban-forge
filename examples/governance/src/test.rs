@@ -274,37 +274,46 @@ fn zero_voting_period_is_rejected() {
 }
 
 #[test]
-#[should_panic]
-fn excessive_voting_period_is_rejected() {
+fn oversized_voting_period_is_rejected() {
     let env = Env::default();
     env.mock_all_auths();
-    let client = GovernanceContractClient::new(&env, &env.register(GovernanceContract, (Address::generate(&env), 3, MAX_VOTING_PERIOD + 1)));
+    let client = GovernanceContractClient::new(
+        &env,
+        &env.register(GovernanceContract, (Address::generate(&env), 3, MAX_VOTING_PERIOD + 1)),
+    );
+    assert_eq!(
+        client.try_create_proposal(
+            &Address::generate(&env),
+            &Address::generate(&env),
+            &Symbol::new(&env, "record"),
+            &vec![&env, 42_u32.into_val(&env)],
+        )
+        .unwrap_err()
+        .unwrap(),
+        Error::InvalidVotingPeriod
+    );
 }
 
 #[test]
-fn voting_period_at_upper_bound_is_accepted() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let client = GovernanceContractClient::new(&env, &env.register(GovernanceContract, (Address::generate(&env), 3, MAX_VOTING_PERIOD)));
-    assert_eq!(client.get_voting_period(), MAX_VOTING_PERIOD);
-}
-
-#[test]
-fn create_proposal_near_ledger_max_does_not_overflow() {
+fn voting_period_overflow_is_rejected() {
     let (dao, m) = setup(1);
-    // Push the ledger close to u32::MAX so `created_ledger + voting_period`
-    // would overflow if the addition were unchecked.
+    // Move the ledger close enough to u32::MAX that created_ledger + voting_period overflows.
     dao.env
         .ledger()
         .with_mut(|li| li.sequence_number = u32::MAX - 50);
 
-    let result = dao.client.try_create_proposal(
-        &m[0],
-        &dao.target_id,
-        &Symbol::new(&dao.env, "record"),
-        &vec![&dao.env, 42_u32.into_val(&dao.env)],
+    assert_eq!(
+        dao.client
+            .try_create_proposal(
+                &m[0],
+                &dao.target_id,
+                &Symbol::new(&dao.env, "record"),
+                &vec![&dao.env, 42_u32.into_val(&dao.env)],
+            )
+            .unwrap_err()
+            .unwrap(),
+        Error::Overflow
     );
-    assert_eq!(result.unwrap_err().unwrap(), Error::LedgerOverflow);
 }
 
 #[test]

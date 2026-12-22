@@ -49,14 +49,21 @@ fn records_auth_for_both_swap_parties() {
     let (swap, token_a, token_b, alice, bob) = setup(&env);
     token_a.admin.mint(&alice, &1000);
     token_b.admin.mint(&bob, &500);
+
     swap.swap(&alice, &bob, &token_a.address, &token_b.address, &100, &50);
 
     let expected = AuthorizedFunction::Contract((
-        swap.address.clone(), symbol_short!("swap"),
-        (&alice, &bob, &token_a.address, &token_b.address, &100_i128, &50_i128).into_val(&env),
+        swap.address.clone(),
+        symbol_short!("swap"),
+        (&alice, &bob, &token_a.address, &token_b.address, &100_i128, &50_i128)
+            .into_val(&env),
     ));
-    assert!(env.auths().iter().any(|(who, invocation)| who == &alice && invocation.function == expected.clone()));
-    assert!(env.auths().iter().any(|(who, invocation)| who == &bob && invocation.function == expected));
+    assert!(env.auths().iter().any(|(who, invocation)| {
+        who == &alice && invocation.function == expected.clone()
+    }));
+    assert!(env.auths().iter().any(|(who, invocation)| {
+        who == &bob && invocation.function == expected
+    }));
 }
 
 #[test]
@@ -71,11 +78,14 @@ fn wrong_signer_cannot_swap() {
         invoke: &MockAuthInvoke {
             contract: &swap.address,
             fn_name: "swap",
-            args: (&alice, &bob, &token_a.address, &token_b.address, 100_i128, 50_i128).into_val(&env),
+            args: (&alice, &bob, &token_a.address, &token_b.address, 100_i128, 50_i128)
+                .into_val(&env),
             sub_invokes: &[],
         },
     }]);
-    assert!(swap.try_swap(&alice, &bob, &token_a.address, &token_b.address, &100, &50).is_err());
+    assert!(swap
+        .try_swap(&alice, &bob, &token_a.address, &token_b.address, &100, &50)
+        .is_err());
 }
 
 #[test]
