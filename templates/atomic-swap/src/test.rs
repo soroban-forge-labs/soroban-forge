@@ -1,8 +1,9 @@
 use super::*;
 use soroban_sdk::testutils::{Address as _, AuthorizedFunction, Events as _, MockAuth, MockAuthInvoke};
+use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
 use soroban_sdk::{
-    symbol_short, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal, Symbol,
-    TryFromVal, Val, Vec,
+    symbol_short, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal,
+    InvokeError, Symbol, TryFromVal, Val, Vec,
 };
 
 /// Every event published so far as `(contract, topics, data)` tuples.
@@ -29,6 +30,10 @@ fn all_events(
         out.push_back((contract, topics, data));
     }
     out
+}
+
+fn contract_err(error: Error) -> Result<soroban_sdk::Error, InvokeError> {
+    Ok(soroban_sdk::Error::from_contract_error(error as u32))
 }
 
 /// Decode the last published event into (name, party_a, party_b, data values).
@@ -110,9 +115,18 @@ fn wrong_signer_cannot_swap() {
             sub_invokes: &[],
         },
     }]);
-    assert!(swap
-        .try_swap(&alice, &bob, &token_a.address, &token_b.address, &100, &50)
-        .is_err());
+    assert_eq!(
+        swap.try_swap(&alice, &bob, &token_a.address, &token_b.address, &100, &50),
+        // soroban-sdk 26 reports a missing authorization as a Context error.
+        Err(Ok(soroban_sdk::Error::from_type_and_code(
+            ScErrorType::Context,
+            ScErrorCode::InvalidAction,
+        )))
+    );
+    assert_eq!(token_a.client.balance(&alice), 1000);
+    assert_eq!(token_a.client.balance(&bob), 0);
+    assert_eq!(token_b.client.balance(&bob), 500);
+    assert_eq!(token_b.client.balance(&alice), 0);
 }
 
 #[test]
@@ -181,7 +195,6 @@ fn swap_full_balances() {
 }
 
 #[test]
-#[should_panic]
 fn swap_fails_with_insufficient_balance() {
     let env = Env::default();
     let (swap, token_a, token_b, alice, bob) = setup(&env);
@@ -190,37 +203,61 @@ fn swap_fails_with_insufficient_balance() {
     token_b.admin.mint(&bob, &500);
 
     // Alice only has 10 but tries to swap 100.
-    swap.swap(
-        &alice,
-        &bob,
-        &token_a.address,
-        &token_b.address,
-        &100,
-        &50,
-    );
+    assert!(swap
+        .try_swap(&alice, &bob, &token_a.address, &token_b.address, &100, &50)
+        .is_err());
+    assert_eq!(token_a.client.balance(&alice), 10);
+    assert_eq!(token_a.client.balance(&bob), 0);
+    assert_eq!(token_b.client.balance(&bob), 500);
+    assert_eq!(token_b.client.balance(&alice), 0);
 }
 
 #[test]
-#[should_panic]
-fn swap_fails_with_zero_amount() {
+fn second_leg_failure_rolls_back_first_transfer() {
+    let env = Env::default();
+    let (swap, token_a, token_b, alice, bob) = setup(&env);
+
+    // Alice can cover leg 1 (100 of token_a), but Bob cannot cover leg 2 (50 of token_b).
+    token_a.admin.mint(&alice, &1000);
+    token_b.admin.mint(&bob, &10);
+
+    let res = swap.try_swap(&alice, &bob, &token_a.address, &token_b.address, &100, &50);
+    assert!(res.is_err());
+
+    // Leg 1 must be rolled back: neither party's balances may change.
+    assert_eq!(token_a.client.balance(&alice), 1000);
+    assert_eq!(token_a.client.balance(&bob), 0);
+    assert_eq!(token_b.client.balance(&bob), 10);
+    assert_eq!(token_b.client.balance(&alice), 0);
+}
+
+#[test]
+fn swap_fails_with_zero_or_negative_amount() {
     let env = Env::default();
     let (swap, token_a, token_b, alice, bob) = setup(&env);
 
     token_a.admin.mint(&alice, &1000);
     token_b.admin.mint(&bob, &500);
 
-    swap.swap(
-        &alice,
-        &bob,
-        &token_a.address,
-        &token_b.address,
-        &0,
-        &50,
-    );
+    for (amount_a, amount_b) in [(0, 50), (100, 0), (-1, 50), (100, -1)] {
+        assert_eq!(
+            swap.try_swap(
+                &alice,
+                &bob,
+                &token_a.address,
+                &token_b.address,
+                &amount_a,
+                &amount_b,
+            ),
+            Err(contract_err(Error::InvalidAmount))
+        );
+    }
+
+    assert_eq!(token_a.client.balance(&alice), 1000);
+    assert_eq!(token_b.client.balance(&bob), 500);
 }
 
 #[test]
-#[should_panic]
 fn swap_fails_when_party_a_equals_party_b() {
     let env = Env::default();
     let (swap, token_a, token_b, alice, _bob) = setup(&env);
@@ -228,18 +265,22 @@ fn swap_fails_when_party_a_equals_party_b() {
     token_a.admin.mint(&alice, &1000);
     token_b.admin.mint(&alice, &500);
 
-    swap.swap(
-        &alice,
-        &alice,
-        &token_a.address,
-        &token_b.address,
-        &100,
-        &50,
+    assert_eq!(
+        swap.try_swap(
+            &alice,
+            &alice,
+            &token_a.address,
+            &token_b.address,
+            &100,
+            &50,
+        ),
+        Err(contract_err(Error::SameParty))
     );
+    assert_eq!(token_a.client.balance(&alice), 1000);
+    assert_eq!(token_b.client.balance(&alice), 500);
 }
 
 #[test]
-#[should_panic]
 fn swap_fails_when_token_a_equals_token_b() {
     let env = Env::default();
     let (swap, token_a, _token_b, alice, bob) = setup(&env);
@@ -247,12 +288,17 @@ fn swap_fails_when_token_a_equals_token_b() {
     token_a.admin.mint(&alice, &1000);
     token_a.admin.mint(&bob, &500);
 
-    swap.swap(
-        &alice,
-        &bob,
-        &token_a.address,
-        &token_a.address,
-        &100,
-        &50,
+    assert_eq!(
+        swap.try_swap(
+            &alice,
+            &bob,
+            &token_a.address,
+            &token_a.address,
+            &100,
+            &50,
+        ),
+        Err(contract_err(Error::SameToken))
     );
+    assert_eq!(token_a.client.balance(&alice), 1000);
+    assert_eq!(token_a.client.balance(&bob), 500);
 }
