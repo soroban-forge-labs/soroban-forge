@@ -690,8 +690,9 @@ pub fn is_account_funded(public_key: &str, timeout: Option<Duration>) -> Result<
 /// What friendbot did with a funding request that did not fail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FundingOutcome {
-    /// Friendbot funded the account, which now holds this many XLM.
-    Funded(String),
+    /// Friendbot funded the account. Holds the native balance it reported,
+    /// or `None` when its response carried no readable balance.
+    Funded(Option<String>),
     /// The account already existed, so there was nothing to fund.
     AlreadyFunded,
 }
@@ -755,25 +756,22 @@ pub fn fund_via_friendbot(
         .into_string()
         .map_err(|e| ForgeError::io("reading friendbot response")(e))?;
 
-    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&body) {
-        if let Some(balance) = v
-            .get("balances")
-            .and_then(|b| b.as_array())
-            .and_then(|arr| {
-                arr.iter().find_map(|item| {
-                    if item.get("asset_type").and_then(|t| t.as_str()) == Some("native") {
-                        item.get("balance").and_then(|b| b.as_str())
-                    } else {
-                        None
-                    }
-                })
-            })
-        {
-            return Ok(FundingOutcome::Funded(balance.to_string()));
-        }
-    }
+    Ok(FundingOutcome::Funded(parse_friendbot_balance(&body)))
+}
 
-    Ok(FundingOutcome::Funded("10000".to_string()))
+/// The native balance in a friendbot response body, if it reports one.
+///
+/// Returns `None` for an unparseable body or one without a native balance,
+/// rather than inventing a figure.
+fn parse_friendbot_balance(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    v.get("balances")?
+        .as_array()?
+        .iter()
+        .find(|item| item.get("asset_type").and_then(|t| t.as_str()) == Some("native"))?
+        .get("balance")?
+        .as_str()
+        .map(String::from)
 }
 
 /// Ensure `source` is funded on testnet, prompting or using `--fund`.
@@ -849,8 +847,11 @@ where
 
 fn log_funding(source: &str, pubkey: &str, outcome: &FundingOutcome) {
     match outcome {
-        FundingOutcome::Funded(balance) => {
+        FundingOutcome::Funded(Some(balance)) => {
             log::info!("funded `{source}` ({pubkey}) via friendbot: {balance} XLM")
+        }
+        FundingOutcome::Funded(None) => {
+            log::info!("funded `{source}` ({pubkey}) via friendbot (balance unknown)")
         }
         FundingOutcome::AlreadyFunded => {
             log::info!("`{source}` ({pubkey}) was already funded by friendbot; continuing")
@@ -1537,7 +1538,7 @@ mod tests {
             |_| Ok(true), // already funded
             |_| {
                 funded_called = true;
-                Ok(FundingOutcome::Funded("10000".into()))
+                Ok(FundingOutcome::Funded(Some("10000".into())))
             },
         );
         assert!(res.is_ok());
@@ -1557,7 +1558,7 @@ mod tests {
             |_| Ok(false), // unfunded
             |_| {
                 funded_called = true;
-                Ok(FundingOutcome::Funded("10000".into()))
+                Ok(FundingOutcome::Funded(Some("10000".into())))
             },
         );
         assert!(res.is_ok());
@@ -1619,7 +1620,7 @@ mod tests {
             |_| Ok(false), // unfunded
             |_| {
                 funded_called = true;
-                Ok(FundingOutcome::Funded("10000".into()))
+                Ok(FundingOutcome::Funded(Some("10000".into())))
             },
         );
         assert!(res.is_err());
@@ -1642,7 +1643,7 @@ mod tests {
                 checked = true;
                 Ok(false)
             },
-            |_| Ok(FundingOutcome::Funded("10000".into())),
+            |_| Ok(FundingOutcome::Funded(Some("10000".into()))),
         );
         assert!(res.is_ok());
         assert!(!checked);
@@ -1832,5 +1833,14 @@ mod tests {
         let cmd = plugin.command();
         let matches = cmd.try_get_matches_from(["deploy", "--dry-run"]);
         assert!(matches.is_ok(), "deploy must parse without --source");
+    }
+
+    #[test]
+    fn friendbot_balance_is_none_when_not_reported() {
+        for body in ["<html>not json</html>", "{}", r#"{"balances":[]}"#] {
+            assert_eq!(parse_friendbot_balance(body), None, "body: {body}");
+        }
+        let body = r#"{"balances":[{"asset_type":"credit_alphanum4","balance":"1.0"},{"asset_type":"native","balance":"9999.5"}]}"#;
+        assert_eq!(parse_friendbot_balance(body), Some("9999.5".to_string()));
     }
 }
