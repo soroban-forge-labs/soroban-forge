@@ -290,7 +290,7 @@ provided. Operations on the account contract itself (such as
 `A` of signatures, which defaults to *every* signer and can be lowered with
 `set_admin_threshold`.
 
-**Entrypoints:** `rotate_signers`, `set_threshold`, `set_admin_threshold`, `threshold`, `admin_threshold`
+**Entrypoints:** `rotate_signers`, `set_threshold`, `set_admin_threshold`, `threshold`, `admin_threshold`, `signers`
 
 **When to pick it:** an account that should require M-of-N co-signers for every outgoing action
 

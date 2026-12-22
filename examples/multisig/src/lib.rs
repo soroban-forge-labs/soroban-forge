@@ -198,6 +198,11 @@ impl MultisigContract {
     pub fn admin_threshold(env: Env) -> u32 {
         read_admin_threshold(&env)
     }
+
+    /// Current signer public keys (`N`), in the order they were set.
+    pub fn signers(env: Env) -> Vec<BytesN<32>> {
+        env.storage().instance().get(&DataKey::Signers).unwrap()
+    }
 }
 
 #[contractimpl]
