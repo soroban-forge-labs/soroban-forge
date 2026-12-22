@@ -8,6 +8,10 @@ use soroban_sdk::{
     testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal,
 };
 
+fn assert_signer(env: &Env, expected: &Address) {
+    assert!(env.auths().iter().any(|(address, _)| address == expected));
+}
+
 struct Tok<'a> {
     address: Address,
     client: TokenClient<'a>,
@@ -300,6 +304,57 @@ fn admin_can_cancel_proposal() {
     assert_eq!(contract.pending_admin(), None);
     assert_eq!(contract.admin(), admin);
     assert!(contract.try_accept_admin().is_err());
+}
+
+#[test]
+fn authorization_entries_name_the_expected_signer() {
+    let env = Env::default();
+    let (contract, token, admin, beneficiary, start_ts) = setup(&env);
+    token.admin.mint(&admin, &100_000);
+    contract.fund();
+    assert_signer(&env, &admin);
+
+    env.ledger().with_mut(|li| li.timestamp = start_ts + 3000);
+    contract.claim();
+    assert_signer(&env, &beneficiary);
+    contract.revoke();
+    assert_signer(&env, &admin);
+
+    let new_admin = Address::generate(&env);
+    contract.propose_admin(&new_admin);
+    assert_signer(&env, &admin);
+    contract.accept_admin();
+    assert_signer(&env, &new_admin);
+    contract.propose_admin(&admin);
+    contract.cancel_admin_proposal();
+    assert_signer(&env, &new_admin);
+}
+
+#[test]
+#[should_panic(expected = "HostError")]
+fn wrong_signer_cannot_fund() {
+    let env = Env::default();
+    let token = make_token(&env);
+    let admin = Address::generate(&env);
+    let contract_id = env.register(
+        VestingContract,
+        (
+            admin.clone(), token.address.clone(), Address::generate(&env), 1000u64, 4000u64,
+            100_000i128,
+        ),
+    );
+    let contract = VestingContractClient::new(&env, &contract_id);
+    let wrong = Address::generate(&env);
+    env.mock_auths(&[soroban_sdk::testutils::MockAuth {
+        address: &wrong,
+        invoke: &soroban_sdk::testutils::MockAuthInvoke {
+            contract: &contract_id,
+            fn_name: "fund",
+            args: ().into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    contract.fund();
 }
 
 #[test]
