@@ -16,7 +16,7 @@ GitHub Actions workflows into the target project:
 | `build-test.yml`     | push main, PR          | `cargo test` + release wasm build                       |
 | `contract-size.yml`  | PR                     | fails when the wasm exceeds `MAX_WASM_KB`               |
 | `testnet-deploy.yml` | manual (`--deploy`)    | wraps official `stellar contract deploy`                |
-| `release.yml`        | tag `v*.*.*` (`--release`) | builds the wasm, verifies the build is reproducible, attaches it + a SHA256 checksum + detached signatures to a GitHub Release |
+| `release.yml`        | tag `v*.*.*` (`--release`) | builds the wasm, verifies the build is reproducible, attaches it + a SHA256 checksum + keyless cosign signature bundles to a GitHub Release |
 | `stale.yml`          | scheduled + manual      | marks inactive issues/PRs stale and closes them after the configured grace period |
 | `release.yml`        | tag `v*.*.*` (`--release`) | builds the wasm, verifies the build is reproducible in a pinned container, attaches it + a SHA256 checksum to a GitHub Release |
 | `testnet-healthcheck.yml` | scheduled or manual (`--healthcheck`) | builds the project and runs `soroban-forge verify <contract-id>` against a configured network |
@@ -87,21 +87,47 @@ Adding a provider = new `presets/<name>/` directory + an arm in
 `--release` writes a workflow triggered by pushing a tag matching `v*.*.*`
 (e.g. `v0.1.0`). It builds the wasm, rebuilds it again from a clean tree to
 confirm the two builds hash identically (catches non-determinism before it
-reaches a release), then publishes the wasm, a `.sha256` checksum file, and
-detached `.sig` files for both to a GitHub Release via
-`softprops/action-gh-release`. It needs `permissions: contents: write` (the
-other presets are read-only) and uses only the default `GITHUB_TOKEN` — no
-additional secrets.
+reaches a release), then signs the wasm and its `.sha256` file with
+[cosign](https://github.com/sigstore/cosign) keyless signing and publishes the
+wasm, the checksum, and a `.bundle` for each to a GitHub Release via
+`softprops/action-gh-release`.
 
-Consumers can verify the release assets with the published public key:
+Signing uses the job's GitHub OIDC identity (`id-token: write`). Cosign obtains
+a short-lived certificate bound to this workflow run and logs the signature in
+the public Rekor transparency log. No signing key exists in the repository,
+in secrets, or on the runner, so there is no key for an attacker to forge
+signatures with. The trust anchor is the workflow identity, not a key.
+
+The release needs `permissions: contents: write` and `id-token: write` (the
+other presets are read-only) and no secrets beyond the default `GITHUB_TOKEN`.
+
+### Verify a release
+
+Install [cosign](https://docs.sigstore.dev/cosign/system_config/installation/),
+then download the wasm and its `.bundle` (and `.sha256.bundle` if you want the
+checksum verified) from the release. Replace `<owner>/<repo>` and `v0.1.0` with
+the repository and tag you are checking:
 
 ```bash
-openssl dgst -sha256 -verify release-signing.pub -signature my_contract.wasm.sig my_contract.wasm
-openssl dgst -sha256 -verify release-signing.pub -signature my_contract.wasm.sha256.sig my_contract.wasm.sha256
+cosign verify-blob \
+  --bundle my_contract.wasm.bundle \
+  --certificate-identity "https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/tags/v0.1.0" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  my_contract.wasm
 ```
 
-The private key is generated at runtime for that release and is never stored in
-the repository.
+A successful check prints `Verified OK`. Any other result means the file was
+not produced by that tag's release workflow; do not use it. Pinning the exact
+tag in `--certificate-identity` stops a signature from an unrelated tag or
+workflow from passing. Also check the wasm hash against the published checksum:
+
+```bash
+sha256sum -c my_contract.wasm.sha256
+```
+
+Old releases signed with the runtime-generated RSA key (before this change)
+cannot be verified with cosign; they carry no trust anchor and should be
+treated as checksum-only.
 
 ## Verification
 
