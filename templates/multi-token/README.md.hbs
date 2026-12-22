@@ -17,6 +17,7 @@ contract spec.
 | `TransferBatch` | `"xferbatch"`, `from`, `to` | `[ids, amounts]` |
 | `Burn` | `"burn"`, `from`, `id` | `amount` |
 | `BurnBatch` | `"burnbatch"`, `from` | `[ids, amounts]` |
+| `ApprovalForAll` | `"approval_for_all"`, `owner`, `operator` | `approved` |
 | `AdminProposed` | `"admin_proposed"`, `admin` | `{new_admin}` |
 | `AdminAccepted` | `"admin_accepted"`, `old_admin` | `{new_admin}` |
 | `AdminProposalCancelled` | `"admin_proposal_cancelled"`, `admin` | `{pending}` |
