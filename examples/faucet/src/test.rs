@@ -63,7 +63,9 @@ fn dispense_transfers_fixed_amount() {
 #[test]
 fn admin_entrypoints_record_the_admin_authorization() {
     let env = Env::default();
-    let (contract, _token, admin, _start_ts) = setup(&env);
+    let (contract, token, admin, _start_ts) = setup(&env);
+    // setup() already moved the admin's whole balance into the faucet.
+    token.admin.mint(&admin, &1);
     contract.fund(&1);
     assert_eq!(env.auths()[0].0, admin);
     contract.propose_admin(&admin);

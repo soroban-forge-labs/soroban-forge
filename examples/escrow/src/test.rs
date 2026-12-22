@@ -6,11 +6,9 @@ use soroban_sdk::{
     Address, Env, IntoVal,
 };
 
-// Minimal SEP-41 token mock for testing.
+// Tests use the built-in Stellar Asset Contract as the SEP-41 token.
 mod token_contract {
-    soroban_sdk::contractimport!(
-        file = "../target/wasm32v1-none/release/soroban_token_contract.wasm"
-    );
+    pub use soroban_sdk::token::TokenClient as Client;
 }
 
 /// Helper: set up a token, mint `amount` to `depositor`, and wire up escrow.
@@ -25,10 +23,10 @@ fn setup(
     env.mock_all_auths();
 
     let token_admin = Address::generate(env);
-    let token_id = env.register_contract_wasm(None, token_contract::WASM);
-    let token = token_contract::Client::new(env, &token_id);
-    token.initialize(&token_admin, &7, &"TEST".into(), &"Test Token".into());
-    token.mint(depositor, &amount);
+    let token_id = env
+        .register_stellar_asset_contract_v2(token_admin.clone())
+        .address();
+    soroban_sdk::token::StellarAssetClient::new(env, &token_id).mint(depositor, &amount);
 
     let escrow_id = env.register(
         EscrowContract,

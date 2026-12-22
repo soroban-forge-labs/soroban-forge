@@ -1,12 +1,20 @@
 extern crate std;
 
 use super::*;
+use soroban_sdk::testutils::{AuthorizedFunction};
 use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger};
-use soroban_sdk::{
-    contract, contractimpl, symbol_short, token::StellarAssetClient, token::TokenClient, vec, Address,
-    AuthorizedFunction, Env, IntoVal, String,
-};
+use soroban_sdk::{contract, contractimpl, symbol_short, token::StellarAssetClient, token::TokenClient, vec, Address, Env, IntoVal, String};
+
+/// Asserts the last event published by `contract` is exactly `expected`.
+#[allow(dead_code)]
+fn assert_last_event_is(env: &Env, contract: &Address, expected: &impl soroban_sdk::Event) {
+    use soroban_sdk::testutils::Events as _;
+    let events = env.events().all().filter_by_contract(contract);
+    let last = events.events().last().cloned().expect("expected at least one event");
+    assert_eq!(last, expected.to_xdr(env, contract));
+}
+
 
 /// Mock NFT contract implementing the `nft` template interface.
 #[contract]
@@ -151,7 +159,7 @@ fn test_list_and_get_listing() {
                 == AuthorizedFunction::Contract((
                     ctx.marketplace.address.clone(),
                     symbol_short!("list"),
-                    (&ctx.seller, &ctx.nft_id, &1, &ctx.payment.address, &1_000).into_val(&env),
+                    (&ctx.seller, &ctx.nft_id, &1_u32, &ctx.payment.address, &1_000_i128).into_val(&env),
                 ))
     }));
 
@@ -193,7 +201,7 @@ fn test_buy_and_fee_accounting() {
                 == AuthorizedFunction::Contract((
                     ctx.marketplace.address.clone(),
                     symbol_short!("buy"),
-                    (&ctx.buyer, &ctx.nft_id, &1).into_val(&env),
+                    (&ctx.buyer, &ctx.nft_id, &1_u32).into_val(&env),
                 ))
     }));
 
@@ -283,7 +291,7 @@ fn test_cancel() {
                 == AuthorizedFunction::Contract((
                     ctx.marketplace.address.clone(),
                     symbol_short!("cancel"),
-                    (&ctx.seller, &ctx.nft_id, &10).into_val(&env),
+                    (&ctx.seller, &ctx.nft_id, &10_u32).into_val(&env),
                 ))
     }));
 
@@ -325,17 +333,17 @@ fn test_admin_updates() {
             && invocation.function
                 == AuthorizedFunction::Contract((
                     ctx.marketplace.address.clone(),
-                    symbol_short!("set_fee_bps"),
+                    soroban_sdk::Symbol::new(&env, "set_fee_bps"),
                     (&300_u32,).into_val(&env),
                 ))
     }));
-    assert_eq!(ctx.marketplace.fee_bps(), 300);
     let expected = (
         ctx.marketplace_id.clone(),
         (symbol_short!("fee"),).into_val(&env),
         (250_u32, 300_u32).into_val(&env),
     );
     assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+    assert_eq!(ctx.marketplace.fee_bps(), 300);
 
     ctx.marketplace.set_treasury(&new_treasury);
     assert!(env.auths().iter().any(|(address, invocation)| {
@@ -343,17 +351,17 @@ fn test_admin_updates() {
             && invocation.function
                 == AuthorizedFunction::Contract((
                     ctx.marketplace.address.clone(),
-                    symbol_short!("set_treasury"),
+                    soroban_sdk::Symbol::new(&env, "set_treasury"),
                     (&new_treasury,).into_val(&env),
                 ))
     }));
-    assert_eq!(ctx.marketplace.treasury(), new_treasury);
     let expected = (
         ctx.marketplace_id.clone(),
         (symbol_short!("treasury"),).into_val(&env),
         (ctx.treasury.clone(), new_treasury.clone()).into_val(&env),
     );
     assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+    assert_eq!(ctx.marketplace.treasury(), new_treasury);
 }
 
 #[test]
@@ -364,22 +372,12 @@ fn test_admin_handover_two_step() {
     let new_admin = Address::generate(&env);
 
     ctx.marketplace.propose_admin(&new_admin);
-    let expected = (
-        ctx.marketplace_id.clone(),
-        (symbol_short!("admin"), symbol_short!("propose")).into_val(&env),
-        (old_admin.clone(), new_admin.clone()).into_val(&env),
-    );
-    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+    assert_last_event_is(&env, &ctx.marketplace_id, &AdminProposed { admin: old_admin.clone(), new_admin: new_admin.clone() });
     assert_eq!(ctx.marketplace.pending_admin(), Some(new_admin.clone()));
     assert_eq!(ctx.marketplace.admin(), old_admin);
 
     ctx.marketplace.accept_admin();
-    let expected = (
-        ctx.marketplace_id.clone(),
-        (symbol_short!("admin"), symbol_short!("accept")).into_val(&env),
-        (old_admin.clone(), new_admin.clone()).into_val(&env),
-    );
-    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+    assert_last_event_is(&env, &ctx.marketplace_id, &AdminAccepted { old_admin: old_admin.clone(), new_admin: new_admin.clone() });
     assert_eq!(ctx.marketplace.admin(), new_admin);
     assert_eq!(ctx.marketplace.pending_admin(), None);
 }
@@ -756,12 +754,7 @@ fn test_propose_admin_event_topics_and_data() {
 
     ctx.marketplace.propose_admin(&new_admin);
 
-    let expected = (
-        ctx.marketplace_id.clone(),
-        (symbol_short!("admin"), symbol_short!("propose")).into_val(&env),
-        (old_admin, new_admin).into_val(&env),
-    );
-    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+    assert_last_event_is(&env, &ctx.marketplace_id, &AdminProposed { admin: old_admin.clone(), new_admin: new_admin.clone() });
 }
 
 #[test]
@@ -774,10 +767,5 @@ fn test_accept_admin_event_topics_and_data() {
 
     ctx.marketplace.accept_admin();
 
-    let expected = (
-        ctx.marketplace_id.clone(),
-        (symbol_short!("admin"), symbol_short!("accept")).into_val(&env),
-        (old_admin, new_admin).into_val(&env),
-    );
-    assert_eq!(own_events(&env, &ctx.marketplace_id), vec![&env, expected]);
+    assert_last_event_is(&env, &ctx.marketplace_id, &AdminAccepted { old_admin: old_admin.clone(), new_admin: new_admin.clone() });
 }
