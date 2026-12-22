@@ -157,8 +157,10 @@ fn full_release_after_end() {
     // Events cover only the latest top-level call, so count them now.
     let published = env.events().all().filter_by_contract(&contract.address).events().len();
     assert_eq!(claimed, 100_000);
+    // Transfer + claim events from the claim invocation.
+    assert_eq!(env.events().all().events().len(), 2);
     assert_eq!(token.client.balance(&beneficiary), 100_000);
-    // fund + claim events published so far.
+    // claim published one event.
     assert_eq!(published, 1);
 }
 
@@ -206,14 +208,48 @@ fn double_claim_fails() {
 }
 
 #[test]
-#[should_panic]
-fn claim_pre_cliff_fails() {
+fn claim_pre_cliff_fails_with_nothing_to_claim() {
     let env = Env::default();
-    let (contract, _token, _admin, _beneficiary, start_ts) = setup(&env);
+    let (contract, token, admin, _beneficiary, start_ts) = setup(&env);
 
-    // Stay pre-cliff — nothing is claimable.
+    token.admin.mint(&admin, &100_000);
+    contract.fund();
+
+    // Stay pre-cliff — nothing is claimable yet.
     env.ledger().with_mut(|li| li.timestamp = start_ts + 500);
-    contract.claim();
+    assert_eq!(
+        contract.try_claim(),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::NothingToClaim as u32
+        )))
+    );
+}
+
+#[test]
+fn claim_after_revoke_fails_with_nothing_to_claim() {
+    let env = Env::default();
+    let (contract, token, admin, beneficiary, start_ts) = setup(&env);
+
+    token.admin.mint(&admin, &100_000);
+    contract.fund();
+
+    // Halfway through vesting, revoke the unvested half and claim the
+    // vested half. After that, nothing remains claimable.
+    env.ledger().with_mut(|li| li.timestamp = start_ts + 3000);
+    assert_eq!(contract.revoke(), 50_000);
+    assert_eq!(contract.claim(), 50_000);
+    assert_eq!(token.client.balance(&beneficiary), 50_000);
+    assert_eq!(contract.get_claimable_amount(), 0);
+
+    // Even after the original schedule would have ended, claiming again
+    // fails with the specific contract error.
+    env.ledger().with_mut(|li| li.timestamp = start_ts + 6000);
+    assert_eq!(
+        contract.try_claim(),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::NothingToClaim as u32
+        )))
+    );
 }
 
 #[test]
@@ -238,8 +274,10 @@ fn admin_can_revoke_unvested_tokens() {
     // Events cover only the latest top-level call, so count them now.
     let published = env.events().all().filter_by_contract(&contract.address).events().len();
     assert_eq!(revoked, 50_000);
+    // Transfer + revoke events from the revoke invocation.
+    assert_eq!(env.events().all().events().len(), 2);
     assert_eq!(token.client.balance(&admin), 50_000);
-    // fund + revoke events published so far.
+    // revoke published one event.
     assert_eq!(published, 1);
 
     let claimed = contract.claim();
