@@ -11,6 +11,10 @@ extern crate std;
 
 use soroban_sdk::{symbol_short, vec, Address, IntoVal};
 
+fn contract_err(error: AccError) -> Result<soroban_sdk::Error, soroban_sdk::InvokeError> {
+    Ok(soroban_sdk::Error::from_contract_error(error as u32))
+}
+
 fn generate_keys(env: &Env, n: usize) -> Vec<BytesN<32>> {
     // Keys sorted by public key so tests can build correctly ordered
     // signature vectors easily.
@@ -147,6 +151,26 @@ fn wrong_signature_order_fails() {
 }
 
 #[test]
+fn duplicate_signature_fails() {
+    let env = Env::default();
+    let account = setup(&env, 3, 2);
+    let payload = BytesN::random(&env);
+    let signatures = vec![&env, sign(&env, 0, &payload), sign(&env, 0, &payload)];
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccError>(
+            &account,
+            &payload,
+            signatures.into_val(&env),
+            &vec![&env, token_transfer_context(&env)],
+        )
+        .err()
+        .unwrap()
+        .unwrap(),
+        AccError::BadSignatureOrder
+    );
+}
+
+#[test]
 fn self_admin_needs_all_signers() {
     let env = Env::default();
     let account = setup(&env, 3, 2);
@@ -184,17 +208,26 @@ fn self_admin_needs_all_signers() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "Error(Contract, #4)")]
 fn zero_threshold_rejected() {
     let env = Env::default();
     setup(&env, 2, 0);
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "Error(Contract, #4)")]
 fn threshold_above_signer_count_rejected() {
     let env = Env::default();
     setup(&env, 2, 3);
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #5)")]
+fn duplicate_signer_in_constructor_rejected() {
+    let env = Env::default();
+    let keys = generate_keys(&env, 1);
+    let dup = vec![&env, keys.get(0).unwrap(), keys.get(0).unwrap()];
+    env.register(MultisigContract, (dup, 1u32));
 }
 
 #[test]
@@ -228,6 +261,154 @@ fn set_threshold_emits_event() {
     client.set_threshold(&2);
     assert_eq!(client.threshold(), 2);
     assert_eq!(env.events().all().len(), 1);
+}
+
+#[test]
+fn set_threshold_enforces_new_threshold_and_rejects_invalid_values() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let account = setup(&env, 3, 1);
+    let client = MultisigContractClient::new(&env, &account);
+
+    assert_eq!(
+        client.try_set_threshold(&0),
+        Err(contract_err(AccError::InvalidThreshold))
+    );
+    assert_eq!(
+        client.try_set_threshold(&4),
+        Err(contract_err(AccError::InvalidThreshold))
+    );
+    assert_eq!(client.threshold(), 1);
+
+    client.set_threshold(&2);
+    assert_eq!(client.threshold(), 2);
+
+    let payload = BytesN::random(&env);
+    let one = vec![&env, sign(&env, 0, &payload)];
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccError>(
+            &account,
+            &payload,
+            one.into_val(&env),
+            &vec![&env, token_transfer_context(&env)],
+        )
+        .err()
+        .unwrap()
+        .unwrap(),
+        AccError::NotEnoughSigners
+    );
+
+    let two = vec![&env, sign(&env, 0, &payload), sign(&env, 1, &payload)];
+    env.try_invoke_contract_check_auth::<AccError>(
+        &account,
+        &payload,
+        two.into_val(&env),
+        &vec![&env, token_transfer_context(&env)],
+    )
+    .unwrap();
+}
+
+#[test]
+fn set_admin_threshold_enforces_new_threshold_and_rejects_invalid_values() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let account = setup(&env, 3, 1);
+    let client = MultisigContractClient::new(&env, &account);
+
+    assert_eq!(client.admin_threshold(), 3);
+    assert_eq!(
+        client.try_set_admin_threshold(&0),
+        Err(contract_err(AccError::InvalidThreshold))
+    );
+    assert_eq!(
+        client.try_set_admin_threshold(&4),
+        Err(contract_err(AccError::InvalidThreshold))
+    );
+    assert_eq!(client.admin_threshold(), 3);
+
+    client.set_admin_threshold(&2);
+    assert_eq!(client.admin_threshold(), 2);
+
+    let payload = BytesN::random(&env);
+    let one = vec![&env, sign(&env, 0, &payload)];
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccError>(
+            &account,
+            &payload,
+            one.into_val(&env),
+            &vec![&env, self_admin_context(&env, &account)],
+        )
+        .err()
+        .unwrap()
+        .unwrap(),
+        AccError::NotEnoughSigners
+    );
+
+    let two = vec![&env, sign(&env, 0, &payload), sign(&env, 1, &payload)];
+    env.try_invoke_contract_check_auth::<AccError>(
+        &account,
+        &payload,
+        two.into_val(&env),
+        &vec![&env, self_admin_context(&env, &account)],
+    )
+    .unwrap();
+}
+
+#[test]
+fn rotate_signers_rejects_invalid_inputs_and_invalidates_old_signers() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let account = setup(&env, 3, 2);
+    let client = MultisigContractClient::new(&env, &account);
+
+    let payload = BytesN::random(&env);
+    let old_sig = sign(&env, 0, &payload);
+
+    let new_signers = generate_keys(&env, 2);
+    assert_eq!(
+        client.try_rotate_signers(&new_signers, &0),
+        Err(contract_err(AccError::InvalidThreshold))
+    );
+    assert_eq!(
+        client.try_rotate_signers(&new_signers, &3),
+        Err(contract_err(AccError::InvalidThreshold))
+    );
+
+    let dup_signers = vec![
+        &env,
+        new_signers.get(0).unwrap(),
+        new_signers.get(0).unwrap(),
+    ];
+    assert_eq!(
+        client.try_rotate_signers(&dup_signers, &1),
+        Err(contract_err(AccError::DuplicateSigner))
+    );
+
+    client.rotate_signers(&new_signers, &1);
+    assert_eq!(client.threshold(), 1);
+
+    // A signature from the replaced signer set is now rejected as UnknownSigner.
+    assert_eq!(
+        env.try_invoke_contract_check_auth::<AccError>(
+            &account,
+            &payload,
+            vec![&env, old_sig].into_val(&env),
+            &vec![&env, token_transfer_context(&env)],
+        )
+        .err()
+        .unwrap()
+        .unwrap(),
+        AccError::UnknownSigner
+    );
+
+    // A signature from the new signer set passes.
+    env.try_invoke_contract_check_auth::<AccError>(
+        &account,
+        &payload,
+        vec![&env, sign(&env, 0, &payload)].into_val(&env),
+        &vec![&env, token_transfer_context(&env)],
+    )
+    .unwrap();
 }
 
 #[test]
