@@ -4,6 +4,11 @@ use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Ledger};
 use soroban_sdk::{symbol_short, Address, Env, IntoVal, String};
 
+/// Non-Result entrypoints report failures as raw contract error codes.
+fn contract_error(error: Error) -> soroban_sdk::Error {
+    soroban_sdk::Error::from_contract_error(error as u32)
+}
+
 fn setup(env: &Env) -> (SoulboundContractClient<'_>, Address) {
     env.mock_all_auths();
     let admin = Address::generate(env);
@@ -52,7 +57,6 @@ fn mint_and_owner_of() {
 }
 
 #[test]
-#[should_panic]
 fn transfer_is_rejected() {
     let env = Env::default();
     let (sbt, _admin) = setup(&env);
@@ -63,19 +67,33 @@ fn transfer_is_rejected() {
     sbt.mint(&alice, &1, &uri);
 
     // Soulbound tokens can never be transferred, even by their owner.
-    sbt.transfer(&alice, &bob, &1);
+    assert_eq!(
+        sbt.try_transfer(&alice, &bob, &1).unwrap_err().unwrap(),
+        contract_error(Error::NonTransferable)
+    );
+    assert_eq!(sbt.owner_of(&1), alice);
+    assert_eq!(sbt.balance_of(&alice), 1);
+    assert_eq!(sbt.balance_of(&bob), 0);
 }
 
 #[test]
-#[should_panic]
-fn mint_duplicate_token_panics() {
+fn mint_duplicate_token_fails_with_token_already_exists() {
     let env = Env::default();
     let (sbt, _admin) = setup(&env);
     let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
     let uri = String::from_str(&env, "https://example.com/sbt/1");
+    let other_uri = String::from_str(&env, "https://example.com/sbt/other");
 
     sbt.mint(&alice, &1, &uri);
-    sbt.mint(&alice, &1, &uri);
+    assert_eq!(
+        sbt.try_mint(&bob, &1, &other_uri).unwrap_err().unwrap(),
+        contract_error(Error::TokenAlreadyExists)
+    );
+    assert_eq!(sbt.owner_of(&1), alice);
+    assert_eq!(sbt.token_uri(&1), uri);
+    assert_eq!(sbt.balance_of(&alice), 1);
+    assert_eq!(sbt.balance_of(&bob), 0);
 }
 
 #[test]
@@ -93,8 +111,7 @@ fn burn() {
 }
 
 #[test]
-#[should_panic]
-fn query_burned_token_panics() {
+fn burned_token_queries_fail_with_token_not_found() {
     let env = Env::default();
     let (sbt, _admin) = setup(&env);
     let alice = Address::generate(&env);
@@ -104,7 +121,99 @@ fn query_burned_token_panics() {
     sbt.burn(&alice, &1);
 
     // Token should no longer exist
-    let _owner = sbt.owner_of(&1);
+    assert_eq!(
+        sbt.try_owner_of(&1).unwrap_err().unwrap(),
+        contract_error(Error::TokenNotFound)
+    );
+    assert_eq!(
+        sbt.try_token_uri(&1).unwrap_err().unwrap(),
+        contract_error(Error::TokenNotFound)
+    );
+}
+
+#[test]
+fn burn_by_non_owner_fails_with_not_authorized() {
+    let env = Env::default();
+    let (sbt, _admin) = setup(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let uri = String::from_str(&env, "https://example.com/sbt/1");
+
+    sbt.mint(&alice, &1, &uri);
+    assert_eq!(
+        sbt.try_burn(&bob, &1).unwrap_err().unwrap(),
+        contract_error(Error::NotAuthorized)
+    );
+    assert_eq!(sbt.owner_of(&1), alice);
+    assert_eq!(sbt.balance_of(&alice), 1);
+    assert_eq!(sbt.balance_of(&bob), 0);
+}
+
+#[test]
+fn burn_missing_token_fails_with_token_not_found() {
+    let env = Env::default();
+    let (sbt, _admin) = setup(&env);
+    let alice = Address::generate(&env);
+
+    assert_eq!(
+        sbt.try_burn(&alice, &404).unwrap_err().unwrap(),
+        contract_error(Error::TokenNotFound)
+    );
+    assert_eq!(sbt.balance_of(&alice), 0);
+}
+
+#[test]
+fn owner_of_missing_token_fails_with_token_not_found() {
+    let env = Env::default();
+    let (sbt, _admin) = setup(&env);
+
+    assert_eq!(
+        sbt.try_owner_of(&404).unwrap_err().unwrap(),
+        contract_error(Error::TokenNotFound)
+    );
+}
+
+#[test]
+fn token_uri_missing_token_fails_with_token_not_found() {
+    let env = Env::default();
+    let (sbt, _admin) = setup(&env);
+
+    assert_eq!(
+        sbt.try_token_uri(&404).unwrap_err().unwrap(),
+        contract_error(Error::TokenNotFound)
+    );
+}
+
+#[test]
+fn revoke_removes_token() {
+    let env = Env::default();
+    let (sbt, _admin) = setup(&env);
+    let alice = Address::generate(&env);
+    let uri = String::from_str(&env, "https://example.com/sbt/1");
+
+    sbt.mint(&alice, &1, &uri);
+    sbt.revoke(&1);
+
+    assert_eq!(sbt.balance_of(&alice), 0);
+    assert_eq!(
+        sbt.try_owner_of(&1).unwrap_err().unwrap(),
+        contract_error(Error::TokenNotFound)
+    );
+    assert_eq!(
+        sbt.try_token_uri(&1).unwrap_err().unwrap(),
+        contract_error(Error::TokenNotFound)
+    );
+}
+
+#[test]
+fn revoke_missing_token_fails_with_token_not_found() {
+    let env = Env::default();
+    let (sbt, _admin) = setup(&env);
+
+    assert_eq!(
+        sbt.try_revoke(&404).unwrap_err().unwrap(),
+        contract_error(Error::TokenNotFound)
+    );
 }
 
 #[test]
@@ -120,7 +229,11 @@ fn instance_storage_outlives_the_default_ttl() {
     assert_eq!(sbt.owner_of(&1), alice);
 
     let ttl = env.as_contract(&sbt.address, || env.storage().instance().get_ttl());
-    assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+    assert!(
+        ttl >= INSTANCE_TTL_THRESHOLD,
+        "instance TTL was not extended: {}",
+        ttl
+    );
 }
 
 #[test]
@@ -145,6 +258,17 @@ fn pending_admin_can_accept() {
 }
 
 #[test]
+fn accept_admin_without_pending_fails_with_no_pending_admin() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+
+    assert_eq!(
+        client.try_accept_admin().unwrap_err().unwrap(),
+        Error::NoPendingAdmin
+    );
+}
+
+#[test]
 fn admin_can_cancel_proposal() {
     let env = Env::default();
     let (client, admin) = setup(&env);
@@ -154,8 +278,19 @@ fn admin_can_cancel_proposal() {
     assert_eq!(client.pending_admin(), None);
     assert_eq!(client.admin(), admin);
     assert_eq!(
-        client.try_accept_admin().unwrap_err(),
-        Ok(Error::NoPendingAdmin)
+        client.try_accept_admin().unwrap_err().unwrap(),
+        Error::NoPendingAdmin
+    );
+}
+
+#[test]
+fn cancel_admin_proposal_without_pending_fails_with_no_pending_admin() {
+    let env = Env::default();
+    let (client, _admin) = setup(&env);
+
+    assert_eq!(
+        client.try_cancel_admin_proposal().unwrap_err().unwrap(),
+        Error::NoPendingAdmin
     );
 }
 
@@ -165,7 +300,14 @@ fn non_pending_address_cannot_accept() {
     use soroban_sdk::IntoVal as _;
     let env = Env::default();
     let admin = Address::generate(&env);
-    let contract_id = env.register(SoulboundContract, (admin.clone(), String::from_str(&env, "Forge Soulbound"), String::from_str(&env, "FSBT")));
+    let contract_id = env.register(
+        SoulboundContract,
+        (
+            admin.clone(),
+            String::from_str(&env, "Forge Soulbound"),
+            String::from_str(&env, "FSBT"),
+        ),
+    );
     let client = SoulboundContractClient::new(&env, &contract_id);
     let new_admin = Address::generate(&env);
     // Authorize only the proposal; the pending admin's auth is never granted.
