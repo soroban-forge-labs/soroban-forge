@@ -4,6 +4,19 @@ A soulbound (non-transferable) token contract for Stellar/Soroban, generated wit
 
 Tokens are minted directly to an owner address by an admin and can never be transferred — only minted, burned by the holder, or revoked by the admin.
 
+## Events
+
+Each event is a `#[contractevent]` struct, so its schema is part of the contract
+spec that bindings and indexers read.
+
+| Event | Topics | Data |
+|-------|--------|------|
+| `Mint` | `"mint"`, `to` | `token_id: u32` |
+| `Burn` | `"burn"`, `from` | `token_id: u32` |
+| `AdminProposed` | default, `admin` | `new_admin: Address` |
+| `AdminAccepted` | default, `old_admin` | `new_admin: Address` |
+| `AdminProposalCancelled` | default, `admin` | `pending: Address` |
+
 ## Commands
 
 ```sh

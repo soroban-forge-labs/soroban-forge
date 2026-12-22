@@ -112,6 +112,24 @@ pub struct TokenRevoked {
     pub token_id: u32,
 }
 
+/// Emitted by `mint`. Topics: ("mint", to). Data: `token_id`.
+#[contractevent(topics = ["mint"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Mint {
+    #[topic]
+    pub to: Address,
+    pub token_id: u32,
+}
+
+/// Emitted by `burn`. Topics: ("burn", from). Data: `token_id`.
+#[contractevent(topics = ["burn"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Burn {
+    #[topic]
+    pub from: Address,
+    pub token_id: u32,
+}
+
 #[contract]
 pub struct SoulboundContract;
 
@@ -247,11 +265,13 @@ impl SoulboundContract {
         extend_persistent_ttl(&env, &uri_key);
 
         let balance_key = DataKey::Balance(to.clone());
-        let current_balance = Self::balance_of(env.clone(), to);
+        let current_balance = Self::balance_of(env.clone(), to.clone());
         env.storage()
             .persistent()
             .set(&balance_key, &(current_balance + 1));
         extend_persistent_ttl(&env, &balance_key);
+
+        Mint { to, token_id }.publish(&env);
     }
 
     /// Always rejected — soulbound tokens are permanently bound to the
@@ -272,6 +292,8 @@ impl SoulboundContract {
         }
 
         remove_token(&env, token_id, &from);
+
+        Burn { from, token_id }.publish(&env);
     }
 
     /// Revoke `token_id` from its holder, e.g. a credential issued by mistake
