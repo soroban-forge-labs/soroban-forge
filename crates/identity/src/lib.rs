@@ -133,7 +133,7 @@ pub fn active_backend(ctx: &ForgeContext) -> Result<SecretBackend> {
 pub fn secret_store(backend: SecretBackend) -> Box<dyn SecretStore> {
     match backend {
         SecretBackend::File => Box::new(FileStore),
-        SecretBackend::Keychain => Box::new(KeychainStore::new()),
+        SecretBackend::Keychain => Box::new(KeychainStore),
     }
 }
 
