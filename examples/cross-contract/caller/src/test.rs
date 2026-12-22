@@ -97,6 +97,7 @@ fn test_cross_contract_call_publishes_both_events() {
     caller.invoke_receiver(&receiver_contract, &user, &message);
 
     // The receiver publishes first, then the caller once the call returns.
+    assert_eq!(env.events().all().len(), 2);
     let received = ActionPerformed {
         caller: user.clone(),
         message: message.clone(),

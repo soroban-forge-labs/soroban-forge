@@ -30,6 +30,7 @@ fn test_authorized_action_publishes_event() {
     let message = symbol_short!("test");
     client.authorized_action(&caller, &message);
 
+    assert_eq!(env.events().all().len(), 1);
     let expected = ActionPerformed { caller, message };
     assert_eq!(env.events().all(), [expected.to_xdr(&env, &contract)]);
 }
