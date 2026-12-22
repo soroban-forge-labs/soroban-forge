@@ -4,6 +4,19 @@ An NFT (non-fungible token) smart contract for Stellar/Soroban, generated with [
 
 Includes per-token metadata URIs, admin-gated minting, token transfers, and burning.
 
+## Events
+
+Each event is a `#[contractevent]` struct, so the schema appears in the
+contract spec. Addresses are topics; the token id is data.
+
+| Event | Topics | Data |
+| --- | --- | --- |
+| `Mint` | `admin`, `to` | `token_id: u32` |
+| `Transfer` | `from`, `to` | `token_id: u32` |
+| `Burn` | `from` | `token_id: u32` |
+| `Approve` | `owner`, `approved` | `token_id: u32` |
+| `ApprovalForAll` | `owner`, `operator` | `approved: bool` |
+
 ## Commands
 
 ```sh
