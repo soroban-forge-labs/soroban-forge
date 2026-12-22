@@ -605,23 +605,22 @@ pub fn optimize_with(wasm_path: &Path, in_place: bool, verbose: bool) -> Result<
         )))?
         .len();
 
+    let mut report = OptimizeReport::new(wasm_path, &optimized_path, before_bytes, after_bytes);
     if in_place {
-        replace_with_optimized(wasm_path, &optimized_path)?;
-        // The optimized bytes now live at the original path.
-        Ok(OptimizeReport::new(
-            wasm_path,
-            wasm_path,
-            before_bytes,
-            after_bytes,
-        ))
-    } else {
-        Ok(OptimizeReport::new(
-            wasm_path,
-            &optimized_path,
-            before_bytes,
-            after_bytes,
-        ))
+        commit_in_place(wasm_path, &mut report)?;
     }
+    Ok(report)
+}
+
+/// Replace `wasm_path` with its optimized output and point `report` at it.
+///
+/// Separate from the optimize step so `--check` can veto the replacement
+/// while the original is still untouched.
+fn commit_in_place(wasm_path: &Path, report: &mut OptimizeReport) -> Result<()> {
+    replace_with_optimized(wasm_path, &optimized_wasm_path(wasm_path))?;
+    // The optimized bytes now live at the original path.
+    report.optimized_wasm = report.wasm.clone();
+    Ok(())
 }
 
 /// Human-readable report, printed unless `--quiet`.
@@ -1137,7 +1136,8 @@ impl ForgePlugin for OptimizePlugin {
         }
 
         let wasm_path = resolve_local_wasm(&dir, wasm_override.as_deref(), &layout)?;
-        let mut report = optimize_with(&wasm_path, in_place, verbose)?;
+        // Replace the original only once every check below has passed.
+        let mut report = optimize_with(&wasm_path, false, verbose)?;
         if let (Some(label), Some(entries)) = (baseline_arg, baseline.as_deref()) {
             let entry = select_baseline(entries, &report).ok_or_else(|| {
                 ForgeError::InvalidArgument(format!(
@@ -1148,6 +1148,9 @@ impl ForgePlugin for OptimizePlugin {
             report = report.compared_to(label, entry.after_bytes);
         }
         check_budget(&report, max_size)?;
+        if in_place {
+            commit_in_place(&wasm_path, &mut report)?;
+        }
 
         if let Some(output) = report_output(&report, ctx.json, ctx.quiet) {
             print!("{output}");
@@ -1183,7 +1186,8 @@ fn optimize_contract(
             options.layout,
         )
     })?;
-    let mut report = optimize_with(&wasm, options.in_place, options.verbose)
+    // Replace the original only once the budget check below has passed.
+    let mut report = optimize_with(&wasm, false, options.verbose)
         .map_err(|e| e.to_string())?
         .with_contract(&contract.crate_name);
     if let Some((label, entries)) = options.baseline {
@@ -1192,6 +1196,9 @@ fn optimize_contract(
         }
     }
     check_budget(&report, options.max_size).map_err(|e| e.to_string())?;
+    if options.in_place {
+        commit_in_place(&wasm, &mut report).map_err(|e| e.to_string())?;
+    }
     Ok(report)
 }
 

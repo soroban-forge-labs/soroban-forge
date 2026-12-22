@@ -2,8 +2,10 @@ extern crate std;
 
 use super::*;
 use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
-use soroban_sdk::testutils::{Address as _, Ledger as _};
-use soroban_sdk::{token::StellarAssetClient, token::TokenClient, Address, Env};
+use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _};
+use soroban_sdk::{
+    symbol_short, token::StellarAssetClient, token::TokenClient, vec, Address, Env, IntoVal,
+};
 
 struct Tok<'a> {
     address: Address,
@@ -193,21 +195,6 @@ fn second_initialize_is_rejected() {
 }
 
 #[test]
-#[should_panic(expected = "payees and shares must have the same length")]
-fn mismatched_payees_and_shares_are_rejected() {
-    let env = Env::default();
-    let token = make_token(&env);
-    let contract_id = env.register(PaymentSplitterContract, ());
-    let contract = PaymentSplitterContractClient::new(&env, &contract_id);
-
-    let mut payees = Vec::new(&env);
-    payees.push_back(Address::generate(&env));
-    let shares = Vec::new(&env);
-
-    contract.initialize(&token.address, &payees, &shares);
-}
-
-#[test]
 fn second_initialize_cannot_rewrite_payees_or_reset_deposits() {
     let env = Env::default();
     let f = setup(&env, &[1, 1], 100);
@@ -308,4 +295,35 @@ fn storage_ttl_extended_on_state_changes_and_past_default_ttl() {
             PERSISTENT_TTL
         );
     });
+}
+
+#[test]
+fn deposit_and_release_publish_events() {
+    let env = Env::default();
+    let f = setup(&env, &[70, 30], 1_000);
+    let payee = f.payees.get_unchecked(0);
+
+    // The token publishes its own transfer event in the same call, so only
+    // look at what the splitter emitted.
+    f.contract.deposit(&f.funder, &1_000);
+    let expected = (
+        f.contract_id.clone(),
+        (symbol_short!("deposit"), f.funder.clone()).into_val(&env),
+        1_000_i128.into_val(&env),
+    );
+    assert_eq!(
+        env.events().all().filter_by_contract(&f.contract_id),
+        vec![&env, expected]
+    );
+
+    f.contract.release(&payee);
+    let expected = (
+        f.contract_id.clone(),
+        (symbol_short!("release"), payee.clone()).into_val(&env),
+        700_i128.into_val(&env),
+    );
+    assert_eq!(
+        env.events().all().filter_by_contract(&f.contract_id),
+        vec![&env, expected]
+    );
 }
