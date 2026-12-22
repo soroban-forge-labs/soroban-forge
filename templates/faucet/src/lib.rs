@@ -4,6 +4,11 @@
 //!   `amount_per_claim` of the configured token.
 //! * **Cooldown** — an address must wait `cooldown_seconds` between
 //!   successive claims; claiming before the cooldown elapses panics.
+//! * **Global cap** (optional) — at most `max_claims` successful claims across
+//!   all addresses per `window_seconds` window, set by `set_global_cap`.
+//! * **Allowlist / denylist** (optional) — `set_list_mode` switches claims to
+//!   allowlist or denylist mode; `set_listed` edits the list. This does not
+//!   stop one person from using many addresses (see the README).
 //!
 //! * **Admin handover** — `propose_admin` / `accept_admin` move the admin role
 //!   in two steps; `cancel_admin_proposal` withdraws a pending offer.
@@ -24,6 +29,9 @@ pub enum Error {
     AmountPerClaimMustBePositive = 2,
     WithdrawalAmountMustBePositive = 3,
     CooldownNotElapsed = 4,
+    GlobalCapReached = 5,
+    AddressNotAllowed = 6,
+    WindowMustBePositive = 7,
 }
 
 pub const DAY_IN_LEDGERS: u32 = 17_280;
@@ -47,6 +55,39 @@ pub enum DataKey {
     AmountPerClaim,
     CooldownSeconds,
     LastClaim(Address),
+    /// Optional global cap; absent means no cap.
+    GlobalCap,
+    /// Claims counted in the current global-cap window.
+    GlobalWindow,
+    ListMode,
+    /// Membership in the allowlist or denylist, depending on `ListMode`.
+    Listed(Address),
+}
+
+/// Who `claim` checks against the allowlist/denylist.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ListMode {
+    /// No address check; anyone may claim.
+    Off,
+    /// Only listed addresses may claim.
+    Allowlist,
+    /// Listed addresses may not claim.
+    Denylist,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GlobalCap {
+    pub max_claims: u32,
+    pub window_seconds: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GlobalWindow {
+    pub start: u64,
+    pub claims: u32,
 }
 
 /// `admin` offered the admin role to `new_admin`.
@@ -219,10 +260,62 @@ impl FaucetContract {
             .set(&DataKey::CooldownSeconds, &cooldown_seconds);
     }
 
+    /// Cap total successful claims across all addresses to `max_claims` per
+    /// window of `window_seconds`. Pass `max_claims = 0` to remove the cap.
+    /// Any change starts a fresh window. Admin only.
+    pub fn set_global_cap(env: Env, max_claims: u32, window_seconds: u64) {
+        extend_instance(&env);
+        let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
+        admin.require_auth();
+        env.storage().instance().remove(&DataKey::GlobalWindow);
+        if max_claims == 0 {
+            env.storage().instance().remove(&DataKey::GlobalCap);
+            return;
+        }
+        if window_seconds == 0 {
+            panic_with_error!(&env, Error::WindowMustBePositive);
+        }
+        env.storage().instance().set(
+            &DataKey::GlobalCap,
+            &GlobalCap {
+                max_claims,
+                window_seconds,
+            },
+        );
+    }
+
+    /// Choose how `claim` applies the allowlist/denylist. Admin only.
+    pub fn set_list_mode(env: Env, mode: ListMode) {
+        extend_instance(&env);
+        let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
+        admin.require_auth();
+        env.storage().instance().set(&DataKey::ListMode, &mode);
+    }
+
+    /// Add `addr` to the list (`listed = true`) or remove it. Admin only.
+    ///
+    /// Entries are persistent and expire after roughly 30 days unless
+    /// `set_listed` is called again for that address.
+    pub fn set_listed(env: Env, addr: Address, listed: bool) {
+        extend_instance(&env);
+        let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
+        admin.require_auth();
+        let key = DataKey::Listed(addr);
+        if listed {
+            env.storage().persistent().set(&key, &true);
+            env.storage()
+                .persistent()
+                .extend_ttl(&key, 17_280 * 29, 17_280 * 30);
+        } else {
+            env.storage().persistent().remove(&key);
+        }
+    }
+
     /// Claim the fixed dispense amount.
     ///
     /// Requires authorization from `to`. Reverts if `to` claimed within the
-    /// last `cooldown_seconds`.
+    /// last `cooldown_seconds`, if `to` is not permitted by the list mode, or
+    /// if the global cap for the current window is exhausted.
     pub fn claim(env: Env, to: Address) -> i128 {
         to.require_auth();
         extend_instance(&env);
@@ -239,6 +332,49 @@ impl FaucetContract {
             if now < last_claim + cooldown {
                 panic_with_error!(&env, Error::CooldownNotElapsed);
             }
+        }
+
+        let mode: ListMode = env
+            .storage()
+            .instance()
+            .get(&DataKey::ListMode)
+            .unwrap_or(ListMode::Off);
+        let listed = env
+            .storage()
+            .persistent()
+            .has(&DataKey::Listed(to.clone()));
+        let blocked = match mode {
+            ListMode::Off => false,
+            ListMode::Allowlist => !listed,
+            ListMode::Denylist => listed,
+        };
+        if blocked {
+            panic_with_error!(&env, Error::AddressNotAllowed);
+        }
+
+        if let Some(cap) = env
+            .storage()
+            .instance()
+            .get::<_, GlobalCap>(&DataKey::GlobalCap)
+        {
+            let mut window = match env
+                .storage()
+                .instance()
+                .get::<_, GlobalWindow>(&DataKey::GlobalWindow)
+            {
+                Some(w) if now < w.start.saturating_add(cap.window_seconds) => w,
+                _ => GlobalWindow {
+                    start: now,
+                    claims: 0,
+                },
+            };
+            if window.claims >= cap.max_claims {
+                panic_with_error!(&env, Error::GlobalCapReached);
+            }
+            window.claims += 1;
+            env.storage()
+                .instance()
+                .set(&DataKey::GlobalWindow, &window);
         }
 
         env.storage().persistent().set(&key, &now);
