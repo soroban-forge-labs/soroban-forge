@@ -62,6 +62,46 @@ cargo test                 # run unit tests
 stellar contract build     # build the deployable wasm
 ```
 
+## Build the root and proofs
+
+The tree builder lives in the soroban-forge repository at
+`scripts/merkle-airdrop-tree.py` (Python 3, standard library only). It reads an
+`address,amount` CSV with one row per claimant — an optional `address,amount`
+header row is allowed, and `amount` is a positive integer in the token's base
+units — and writes the root and every claimant's proof:
+
+```sh
+python3 scripts/merkle-airdrop-tree.py allowlist.csv --out airdrop.json
+```
+
+`airdrop.json` has this shape:
+
+```json
+{
+  "root": "<64_HEX_CHARS>",
+  "claims": {
+    "<CLAIMANT_ADDRESS>": {"amount": "100", "proof": ["<SIBLING_HASH_HEX>", "<UNCLE_HASH_HEX>"]}
+  }
+}
+```
+
+Pass `root` to `initialize` (or `set_root`), and a claimant's `amount` and
+`proof` to `claim`. Only `G...` accounts and `C...` contracts are accepted. The
+script replays every proof against the root before writing the file, but that
+check uses the script's own hashing. Before publishing a root, confirm one
+claimant on-chain with the read-only `verify`, which should return `true`:
+
+```sh
+stellar contract invoke \
+  --id <CONTRACT_ID> \
+  --source-account <CLAIMANT> \
+  --network testnet \
+  -- verify \
+  --claimant <CLAIMANT_ADDRESS> \
+  --amount 100 \
+  --proof '["<SIBLING_HASH_HEX>","<UNCLE_HASH_HEX>"]'
+```
+
 ## Deploy to testnet
 
 ```sh
