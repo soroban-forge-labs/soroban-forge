@@ -104,8 +104,8 @@ fn setup(env: &Env) -> Fixture<'_> {
 
     let tree = Tree::build(env, &contract_id, &entries);
     contract.initialize(&admin, &token.address, &tree.root);
-    contract.fund(&TOTAL);
     assert!(env.auths().iter().any(|(address, invocation)| address == &admin && invocation.function == AuthorizedFunction::Contract((contract_id.clone(), Symbol::new(env, "initialize"), (&admin, &token.address, &tree.root).into_val(env)))));
+    contract.fund(&TOTAL);
     assert!(env.auths().iter().any(|(address, invocation)| address == &admin && invocation.function == AuthorizedFunction::Contract((contract_id.clone(), symbol_short!("fund"), (&TOTAL,).into_val(env)))));
 
     Fixture {
@@ -306,11 +306,11 @@ fn admin_proposal_can_be_cancelled() {
     // Nothing left to accept or cancel.
     assert_eq!(
         f.contract.try_accept_admin().unwrap_err().unwrap(),
-        Error::NoPendingAdmin
+        soroban_sdk::Error::from_contract_error(Error::NoPendingAdmin as u32)
     );
     assert_eq!(
         f.contract.try_cancel_admin_proposal().unwrap_err().unwrap(),
-        Error::NoPendingAdmin
+        soroban_sdk::Error::from_contract_error(Error::NoPendingAdmin as u32)
     );
 }
 
@@ -320,7 +320,7 @@ fn accept_admin_without_proposal_fails() {
     let f = setup(&env);
     assert_eq!(
         f.contract.try_accept_admin().unwrap_err().unwrap(),
-        Error::NoPendingAdmin
+        soroban_sdk::Error::from_contract_error(Error::NoPendingAdmin as u32)
     );
 }
 

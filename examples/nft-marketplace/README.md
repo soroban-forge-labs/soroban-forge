@@ -11,13 +11,18 @@ the Soroban NFT template interface:
 
 1. **Deployment & Config** — The marketplace is deployed with an `admin`, a
    `treasury` address, and a `fee_bps` protocol fee (in basis points, where
-   100 bps = 1% and 10000 bps = 100%). The admin can update treasury and fee
-   settings as needed.
+   100 bps = 1%). The fee is capped at `MAX_FEE_BPS` = 1000 (10%); the
+   constructor and `set_fee_bps` reject anything higher with `InvalidFee`. The
+   admin can update treasury and fee settings as needed. Admin handover is
+   two-step: `propose_admin(new_admin)` then `accept_admin()` by the new admin;
+   both steps publish an `AdminProposed` / `AdminAccepted` event.
 2. **Listing an NFT** — A seller calls `list(seller, nft_contract, token_id, payment_token, price)`.
-   The NFT is transferred from the seller to the marketplace contract for escrow.
+   The NFT is transferred from the seller to the marketplace contract for escrow,
+   and the protocol fee in force at that moment is stored in the listing.
 3. **Buying an NFT** — A buyer calls `buy(buyer, nft_contract, token_id)`. The
-   purchase price is split into the treasury fee and seller payout, transferred
-   atomically, and the escrowed NFT is transferred to the buyer.
+   purchase price is split into the treasury fee and seller payout using the
+   fee stored in the listing, transferred atomically, and the escrowed NFT is
+   transferred to the buyer.
 4. **Cancelling a Listing** — The seller can call `cancel(seller, nft_contract, token_id)`
    at any time prior to purchase to cancel the listing and reclaim their escrowed NFT.
 
@@ -33,6 +38,20 @@ contract spec.
 | `ListingCancelled` | `"cancel"`, `seller` | `[nft_contract, token_id]` |
 | `AdminProposed` | `"admin_proposed"`, `admin` | `{new_admin}` |
 | `AdminAccepted` | `"admin_accepted"`, `old_admin` | `{new_admin}` |
+
+## Fee rules
+
+- **The fee is fixed per listing.** `list` records the current `fee_bps` in the
+  `Listing`, and `buy` uses that recorded value. If the admin calls
+  `set_fee_bps` afterwards, only listings created from then on use the new
+  fee. A seller always receives the payout they agreed to when listing, and
+  the admin cannot raise the fee on existing listings or front-run a purchase.
+- **The fee is capped at 10%.** `MAX_FEE_BPS` is 1000 bps. Fee maths divides by
+  `BPS_DENOMINATOR` (10000), so the cap can be changed without changing the
+  arithmetic. If you raise the cap, make sure your users accept the higher
+  ceiling.
+- **The treasury address is not snapshotted.** Fees go to whatever treasury is
+  set when `buy` runs.
 
 ## Commands
 

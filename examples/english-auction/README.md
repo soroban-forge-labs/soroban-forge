@@ -1,8 +1,14 @@
 # english-auction
 
-English-auction contract template for iterative bids, minimum increments, and seller settlement flow.
+English-auction contract template scaffold for iterative bids, minimum increments, and seller settlement flow.
 
-Bids must exceed the current highest bid by a minimum increment configured in basis points (1 bps = 0.01%). A bid that lands within a configurable window of the end time extends the auction by the configured extension, preventing last-ledger sniping.
+## Events
+
+- `fund` — published when the seller funds the auction. Data: asset amount.
+- `bid` — published when `place_bid` records a new highest bid, keyed by bidder. Data: bid amount.
+- `settle` — published when `settle` closes the auction, keyed by the winning bidder. Data: winning bid.
+- `cancel` — published when `cancel` returns the asset to the seller. Data: asset amount.
+- `refund` — published when `withdraw_refund` pays out an outbid bidder's refund. Data: refund amount.
 
 ## Security
 

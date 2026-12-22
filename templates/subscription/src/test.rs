@@ -1,11 +1,37 @@
 extern crate std;
 
+use soroban_sdk::testutils::Events as _;
 use super::*;
+use soroban_sdk::testutils::{AuthorizedFunction};
 use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{
-    symbol_short, testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address,
-    AuthorizedFunction, Env, IntoVal,
-};
+use soroban_sdk::{symbol_short, testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal};
+
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
 
 /// Amount charged per period.
 const AMOUNT: i128 = 100;
@@ -73,6 +99,8 @@ fn subscribing_charges_the_first_period() {
     let f = setup(&env);
 
     f.contract.subscribe(&f.subscriber);
+    // Events cover only the latest top-level call, so count them now.
+    let published = env.events().all().filter_by_contract(&f.contract.address).events().len();
 
     assert!(f.contract.is_active(&f.subscriber));
     assert_eq!(f.token.client.balance(&f.merchant), AMOUNT);
@@ -84,7 +112,7 @@ fn subscribing_charges_the_first_period() {
     // The next period is not due yet.
     assert!(!f.contract.is_due(&f.subscriber));
 
-    assert_eq!(env.events().all().len(), 1);
+    assert_eq!(published, 1);
 }
 
 #[test]
@@ -98,6 +126,8 @@ fn charges_once_the_interval_has_elapsed() {
     assert!(f.contract.is_due(&f.subscriber));
 
     assert_eq!(f.contract.charge(&f.subscriber), AMOUNT);
+    // Events cover only the latest top-level call, so count them now.
+    let published = env.events().all().filter_by_contract(&f.contract.address).events().len();
     assert!(env.auths().iter().any(|(address, invocation)| {
         address == &f.merchant
             && invocation.function
@@ -116,7 +146,7 @@ fn charges_once_the_interval_has_elapsed() {
     assert!(!f.contract.is_due(&f.subscriber));
 
     // subscribe + charge events published so far.
-    assert_eq!(env.events().all().len(), 2);
+    assert_eq!(published, 1);
 }
 
 #[test]
@@ -175,10 +205,12 @@ fn cancelling_deactivates_the_subscription() {
     f.contract.subscribe(&f.subscriber);
 
     f.contract.cancel(&f.subscriber);
+    // Events cover only the latest top-level call, so count them now.
+    let published = env.events().all().filter_by_contract(&f.contract.address).events().len();
 
     assert!(!f.contract.is_active(&f.subscriber));
     // subscribe + cancel events published so far.
-    assert_eq!(env.events().all().len(), 2);
+    assert_eq!(published, 1);
     // Even once the interval has elapsed, nothing is due any more.
     env.ledger()
         .with_mut(|li| li.timestamp = START_TS + INTERVAL);

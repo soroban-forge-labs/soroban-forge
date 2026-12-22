@@ -193,9 +193,12 @@ impl NftContract {
 
     /// Approve `operator` to transfer `token_id` on behalf of the owner.
     /// Requires owner authorization.
-    pub fn approve(env: Env, to: Address, token_id: u32) {
+    pub fn approve(env: Env, caller: Address, to: Address, token_id: u32) {
+        caller.require_auth();
         let owner = Self::owner_of(env.clone(), token_id);
-        owner.require_auth();
+        if caller != owner && !Self::is_approved_for_all(env.clone(), owner.clone(), caller.clone()) {
+            panic_with_error!(&env, Error::NotAuthorized);
+        }
 
         let key = DataKey::Approved(token_id);
         env.storage().persistent().set(&key, &to);
@@ -217,17 +220,17 @@ impl NftContract {
 
     /// Approve `operator` to transfer all tokens owned by `owner`.
     /// Requires owner authorization.
-    pub fn set_approval_for_all(env: Env, operator: Address, approved: bool) {
-        let caller = env.invoker();
-        caller.require_auth();
+    pub fn set_approval_for_all(env: Env, owner: Address, operator: Address, approved: bool) {
+        owner.require_auth();
+        let caller = owner;
 
         let key = DataKey::ApprovedForAll(caller.clone(), operator);
         if approved {
             env.storage().persistent().set(&key, &true);
+            extend_persistent_ttl(&env, &key);
         } else {
             env.storage().persistent().remove(&key);
         }
-        extend_persistent_ttl(&env, &key);
     }
 
     /// Return whether `operator` is approved to transfer all tokens owned by `owner`.
@@ -244,9 +247,12 @@ impl NftContract {
     /// Transfer `token_id` from `from` to `to` on behalf of an approved operator or owner.
     /// Requires authorization from either the owner or an approved operator.
     /// Clears single-token approval after successful transfer.
-    pub fn transfer_from(env: Env, from: Address, to: Address, token_id: u32) {
+    pub fn transfer_from(env: Env, spender: Address, from: Address, to: Address, token_id: u32) {
         let owner = Self::owner_of(env.clone(), token_id);
-        let caller = env.invoker();
+        if from != owner {
+            panic_with_error!(&env, Error::NotAuthorized);
+        }
+        let caller = spender;
 
         // Authorization: must be owner, or approved for this token, or approved for all
         let is_owner = caller == owner;

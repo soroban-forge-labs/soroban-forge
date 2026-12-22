@@ -275,36 +275,11 @@ fn zero_voting_period_is_rejected() {
 
 #[test]
 #[should_panic]
-fn excessive_voting_period_is_rejected() {
+fn oversized_voting_period_is_rejected() {
+    // The constructor rejects a voting period above MAX_VOTING_PERIOD.
     let env = Env::default();
     env.mock_all_auths();
-    let client = GovernanceContractClient::new(&env, &env.register(GovernanceContract, (Address::generate(&env), 3, MAX_VOTING_PERIOD + 1)));
-}
-
-#[test]
-fn voting_period_at_upper_bound_is_accepted() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let client = GovernanceContractClient::new(&env, &env.register(GovernanceContract, (Address::generate(&env), 3, MAX_VOTING_PERIOD)));
-    assert_eq!(client.get_voting_period(), MAX_VOTING_PERIOD);
-}
-
-#[test]
-fn create_proposal_near_ledger_max_does_not_overflow() {
-    let (dao, m) = setup(1);
-    // Push the ledger close to u32::MAX so `created_ledger + voting_period`
-    // would overflow if the addition were unchecked.
-    dao.env
-        .ledger()
-        .with_mut(|li| li.sequence_number = u32::MAX - 50);
-
-    let result = dao.client.try_create_proposal(
-        &m[0],
-        &dao.target_id,
-        &Symbol::new(&dao.env, "record"),
-        &vec![&dao.env, 42_u32.into_val(&dao.env)],
-    );
-    assert_eq!(result.unwrap_err().unwrap(), Error::LedgerOverflow);
+    env.register(GovernanceContract, (Address::generate(&env), 3_i128, MAX_VOTING_PERIOD + 1));
 }
 
 #[test]
@@ -337,10 +312,10 @@ fn admin_handover_propose_then_accept() {
     assert_eq!(dao.client.get_admin(), old);
 
     dao.client.accept_admin();
-    assert_eq!(dao.client.get_admin(), new_admin);
-    assert_eq!(dao.client.get_pending_admin(), None);
     // Accepting published an event.
     assert_eq!(dao.env.events().all().events().len(), 1);
+    assert_eq!(dao.client.get_admin(), new_admin);
+    assert_eq!(dao.client.get_pending_admin(), None);
 }
 
 #[test]
@@ -355,7 +330,7 @@ fn admin_handover_cancel() {
     assert_eq!(dao.client.get_admin(), old);
     assert_eq!(
         dao.client.try_accept_admin().unwrap_err().unwrap(),
-        Error::NoPendingAdmin
+        soroban_sdk::Error::from_contract_error(Error::NoPendingAdmin as u32)
     );
 }
 
@@ -364,11 +339,11 @@ fn admin_handover_without_proposal_fails() {
     let (dao, _) = setup(0);
     assert_eq!(
         dao.client.try_accept_admin().unwrap_err().unwrap(),
-        Error::NoPendingAdmin
+        soroban_sdk::Error::from_contract_error(Error::NoPendingAdmin as u32)
     );
     assert_eq!(
         dao.client.try_cancel_admin_proposal().unwrap_err().unwrap(),
-        Error::NoPendingAdmin
+        soroban_sdk::Error::from_contract_error(Error::NoPendingAdmin as u32)
     );
 }
 

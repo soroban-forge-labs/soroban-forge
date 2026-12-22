@@ -1,11 +1,37 @@
 extern crate std;
 
+use soroban_sdk::testutils::Events as _;
 use super::*;
+use soroban_sdk::testutils::{AuthorizedFunction};
 use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{
-    symbol_short, testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address,
-    AuthorizedFunction, Env, IntoVal,
-};
+use soroban_sdk::{symbol_short, testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal};
+
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
 
 struct Tok<'a> {
     address: Address,
@@ -90,10 +116,12 @@ fn post_stream_claims_full_amount() {
     assert_eq!(contract.get_streamed_amount(), 100_000);
 
     let claimed = contract.claim();
+    // Events cover only the latest top-level call, so count them now.
+    let published = env.events().all().filter_by_contract(&contract.address).events().len();
     assert_eq!(claimed, 100_000);
     assert_eq!(token.client.balance(&recipient), 100_000);
     // fund (in setup) + claim events published so far.
-    assert_eq!(env.events().all().len(), 2);
+    assert_eq!(published, 1);
 }
 
 #[test]
@@ -153,13 +181,15 @@ fn sender_can_cancel_stream() {
 
     env.ledger().with_mut(|li| li.timestamp = start_ts + 2000);
     let (recipient_paid, sender_refunded) = contract.cancel();
+    // Events cover only the latest top-level call, so count them now.
+    let published = env.events().all().filter_by_contract(&contract.address).events().len();
     assert_eq!(recipient_paid, 50_000);
     assert_eq!(sender_refunded, 50_000);
     assert_eq!(token.client.balance(&recipient), 50_000);
     assert_eq!(token.client.balance(&sender), 50_000);
     assert_eq!(contract.get_claimable_amount(), 0);
     // fund (in setup) + cancel events published so far.
-    assert_eq!(env.events().all().len(), 2);
+    assert_eq!(published, 1);
 }
 
 #[test]

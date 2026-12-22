@@ -64,6 +64,8 @@ pub enum Error {
     DeadlinePassed = 11,
     /// The resolution deadline has not been reached yet: refunds are not open.
     DeadlineNotReached = 12,
+    /// An arithmetic operation overflowed.
+    Overflow = 13,
 }
 
 /// Emitted when a stake is escrowed.
@@ -168,7 +170,30 @@ fn pool(env: &Env, outcome: bool) -> i128 {
 }
 
 fn total_pool(env: &Env) -> i128 {
-    pool(env, true) + pool(env, false)
+    pool(env, true)
+        .checked_add(pool(env, false))
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow))
+}
+
+/// Compute `a * b / c` with checked arithmetic, panicking with
+/// `Error::Overflow` if the intermediate product or the division overflows.
+fn checked_mul_div(env: &Env, a: i128, b: i128, c: i128) -> i128 {
+    if let Some(product) = a.checked_mul(b) {
+        return product
+            .checked_div(c)
+            .unwrap_or_else(|| panic_with_error!(env, Error::Overflow));
+    }
+    // `a * b` does not fit in an i128, but the quotient may: widen to 256 bits.
+    if a < 0 || b < 0 || c <= 0 {
+        panic_with_error!(env, Error::Overflow);
+    }
+    let wide = |v: i128| soroban_sdk::U256::from_u128(env, v as u128);
+    wide(a)
+        .mul(&wide(b))
+        .div(&wide(c))
+        .to_u128()
+        .and_then(|q| i128::try_from(q).ok())
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow))
 }
 
 fn stake_of(env: &Env, who: &Address, outcome: bool) -> i128 {
@@ -243,13 +268,18 @@ impl PredictionMarketContract {
             &amount,
         );
 
-        let new_stake = stake_of(&env, &from, outcome) + amount;
+        let new_stake = stake_of(&env, &from, outcome)
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
         env.storage()
             .persistent()
             .set(&DataKey::Stake(from.clone(), outcome), &new_stake);
+        let new_pool = pool(&env, outcome)
+            .checked_add(amount)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
         env.storage()
             .instance()
-            .set(&DataKey::Pool(outcome), &(pool(&env, outcome) + amount));
+            .set(&DataKey::Pool(outcome), &new_pool);
 
         Staked {
             from,
@@ -317,8 +347,15 @@ impl PredictionMarketContract {
         } else {
             // A stake on the winning side implies `winning_pool >= stake > 0`,
             // so the division is safe. Flooring leaves at most
-            // `winning_pool - 1` units of dust in the contract.
-            stake_of(&env, &to, winner) * total_pool(&env) / winning_pool
+            // `winning_pool - 1` units of dust in the contract. The
+            // multiplication is checked so a large pool cannot overflow
+            // before the division.
+            checked_mul_div(
+                &env,
+                stake_of(&env, &to, winner),
+                total_pool(&env),
+                winning_pool,
+            )
         };
         if payout == 0 {
             panic_with_error!(&env, Error::NothingToClaim);
@@ -353,7 +390,9 @@ impl PredictionMarketContract {
             panic_with_error!(&env, Error::AlreadyClaimed);
         }
 
-        let amount = stake_of(&env, &to, true) + stake_of(&env, &to, false);
+        let amount = stake_of(&env, &to, true)
+            .checked_add(stake_of(&env, &to, false))
+            .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
         if amount == 0 {
             panic_with_error!(&env, Error::NothingToClaim);
         }

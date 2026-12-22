@@ -22,6 +22,8 @@ impl MockOracle {
 }
 
 fn setup(env: &Env) -> (OracleConsumerContractClient<'_>, Address, Symbol) {
+    // The mock price is stamped at 1_000_000; keep the ledger at that time so it is fresh.
+    env.ledger().with_mut(|li| li.timestamp = 1_000_000);
     let oracle_id = env.register(MockOracle, ());
     let oracle = MockOracleClient::new(env, &oracle_id);
     let asset = Symbol::new(env, "XLM");

@@ -144,6 +144,7 @@ fn test_purchase_at_floor_price() {
     assert_eq!(ctx.contract.get_current_price(), ctx.floor_price);
 
     let price_paid = ctx.contract.buy(&ctx.buyer);
+    assert_eq!(env.auths()[0].0, ctx.buyer);
     assert_eq!(price_paid, ctx.floor_price);
 
     // Seller received floor price in payment tokens
@@ -164,7 +165,6 @@ fn test_purchase_at_floor_price() {
 
     // State is Settled
     assert_eq!(ctx.contract.get_state(), AuctionState::Settled);
-    assert_eq!(env.auths()[0].0, ctx.buyer);
 }
 
 #[test]
@@ -263,8 +263,8 @@ fn test_cancel_auction() {
 
     assert_eq!(ctx.contract.get_state(), AuctionState::Open);
     ctx.contract.cancel();
-    assert_eq!(ctx.contract.get_state(), AuctionState::Canceled);
     assert_eq!(env.auths()[0].0, ctx.seller);
+    assert_eq!(ctx.contract.get_state(), AuctionState::Canceled);
 
     // Asset tokens refunded to seller
     assert_eq!(

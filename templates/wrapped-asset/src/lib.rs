@@ -222,9 +222,7 @@ impl WrappedAssetContract {
         }
 
         let underlying: Address = env.storage().instance().get(&DataKey::Underlying).unwrap();
-        let client = token::Client::new(&env, &underlying);
-        client.transfer(&from, &env.current_contract_address(), &amount);
-
+        // Check for overflow before moving any tokens.
         let balance = read_balance(&env, &from);
         let new_balance = match balance.checked_add(amount) {
             Some(value) => value,
@@ -236,6 +234,9 @@ impl WrappedAssetContract {
             Some(value) => value,
             None => panic_with_error!(&env, Error::Overflow),
         };
+
+        let client = token::Client::new(&env, &underlying);
+        client.transfer(&from, &env.current_contract_address(), &amount);
 
         write_balance(&env, &from, new_balance);
         env.storage()

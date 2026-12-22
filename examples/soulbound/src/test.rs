@@ -1,7 +1,8 @@
 use super::*;
+use soroban_sdk::testutils::{AuthorizedFunction};
 use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Ledger};
-use soroban_sdk::{symbol_short, Address, AuthorizedFunction, Env, IntoVal, String};
+use soroban_sdk::{symbol_short, Address, Env, IntoVal, String};
 
 fn setup(env: &Env) -> (SoulboundContractClient<'_>, Address) {
     env.mock_all_auths();
@@ -41,7 +42,7 @@ fn mint_and_owner_of() {
                 == AuthorizedFunction::Contract((
                     sbt.address.clone(),
                     symbol_short!("mint"),
-                    (&alice, &101, &uri).into_val(&env),
+                    (&alice, &101_u32, &uri).into_val(&env),
                 ))
     }));
 

@@ -123,7 +123,7 @@ impl SubscriptionContract {
         // full interval.
         Self::pull_payment(&env, &subscriber);
         env.storage().instance().set(
-            &DataKey::Sub(subscriber),
+            &DataKey::Sub(subscriber.clone()),
             &Subscription {
                 active: true,
                 next_charge: now + interval,

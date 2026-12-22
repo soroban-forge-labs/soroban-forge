@@ -1,7 +1,34 @@
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger};
-use soroban_sdk::{symbol_short, Address, Env, IntoVal, Symbol, TryFromVal, Val};
+use soroban_sdk::{symbol_short, Address, Env, IntoVal, Symbol, TryFromVal, Val, Vec};
+
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
 
 /// A role with no special meaning to the contract, used to show that role
 /// names are just symbols.
@@ -26,14 +53,17 @@ fn setup(env: &Env) -> Fixture<'_> {
     }
 }
 
+/// Asserts the last event published by `contract` is exactly `expected`.
+fn assert_last_event_is(env: &Env, contract: &Address, expected: &impl soroban_sdk::Event) {
+    let events = env.events().all().filter_by_contract(contract);
+    let last = events.events().last().cloned().expect("expected at least one event");
+    assert_eq!(last, expected.to_xdr(env, contract));
+}
+
 /// Returns the topics and data of the last event emitted by `contract`.
 fn last_event(env: &Env, contract: &Address) -> (Vec<Val>, Val) {
-    let all = env.events().all();
-    let (addr, topics, data) = all
-        .events()
-        .last()
-        .cloned()
-        .expect("expected at least one event");
+    let all = all_events(&env);
+    let (addr, topics, data) = all.last().expect("expected at least one event");
     assert_eq!(&addr, contract, "event emitted by unexpected contract");
     (topics, data)
 }
@@ -48,7 +78,12 @@ fn assert_last_event<T: IntoVal<Env, Val>>(
 ) {
     let (topics, data) = last_event(env, contract);
     assert_eq!(topics, expected_topics, "event topics mismatch");
-    assert_eq!(data, expected_data.into_val(env), "event data mismatch");
+    // Val has no PartialEq; a host Vec compares its elements by value.
+    assert_eq!(
+        Vec::from_array(env, [data]),
+        Vec::from_array(env, [expected_data.into_val(env)]),
+        "event data mismatch"
+    );
 }
 
 fn topics(env: &Env, items: &[Val]) -> Vec<Val> {
@@ -93,20 +128,7 @@ fn grant_role_emits_role_granted_event() {
 
     f.client.grant_role(&f.admin, &MINTER_ROLE, &f.alice);
 
-    assert_last_event(
-        &env,
-        &f.client.address,
-        topics(
-            &env,
-            &[
-                Symbol::new(&env, "RoleGranted").into_val(&env),
-                MINTER_ROLE.into_val(&env),
-                f.alice.into_val(&env),
-                f.admin.into_val(&env),
-            ],
-        ),
-        (),
-    );
+    assert_last_event_is(&env, &f.client.address, &RoleGranted { role: MINTER_ROLE, account: f.alice.clone() });
 }
 
 #[test]
@@ -117,20 +139,7 @@ fn revoke_role_emits_role_revoked_event() {
     f.client.grant_role(&f.admin, &MINTER_ROLE, &f.alice);
     f.client.revoke_role(&f.admin, &MINTER_ROLE, &f.alice);
 
-    assert_last_event(
-        &env,
-        &f.client.address,
-        topics(
-            &env,
-            &[
-                Symbol::new(&env, "RoleRevoked").into_val(&env),
-                MINTER_ROLE.into_val(&env),
-                f.alice.into_val(&env),
-                f.admin.into_val(&env),
-            ],
-        ),
-        (),
-    );
+    assert_last_event_is(&env, &f.client.address, &RoleRevoked { role: MINTER_ROLE, account: f.alice.clone() });
 }
 
 #[test]
@@ -141,20 +150,7 @@ fn set_role_admin_emits_role_admin_changed_event() {
     f.client
         .set_role_admin(&f.admin, &MINTER_ROLE, &MANAGER_ROLE);
 
-    assert_last_event(
-        &env,
-        &f.client.address,
-        topics(
-            &env,
-            &[
-                Symbol::new(&env, "RoleAdminChanged").into_val(&env),
-                MINTER_ROLE.into_val(&env),
-                ADMIN_ROLE.into_val(&env),
-                MANAGER_ROLE.into_val(&env),
-            ],
-        ),
-        (),
-    );
+    assert_last_event_is(&env, &f.client.address, &RoleAdminChanged { role: MINTER_ROLE, admin_role: MANAGER_ROLE });
 }
 
 #[test]
@@ -321,19 +317,7 @@ fn mint_emits_mint_event() {
     f.client.grant_role(&f.admin, &MINTER_ROLE, &f.alice);
     f.client.mint(&f.alice, &f.bob, &1000);
 
-    assert_last_event(
-        &env,
-        &f.client.address,
-        topics(
-            &env,
-            &[
-                Symbol::new(&env, "Mint").into_val(&env),
-                f.alice.into_val(&env),
-                f.bob.into_val(&env),
-            ],
-        ),
-        1000i128,
-    );
+    assert_last_event_is(&env, &f.client.address, &Mint { to: f.bob.clone(), amount: 1000 });
 }
 
 #[test]
@@ -345,18 +329,7 @@ fn burn_emits_burn_event() {
     f.client.mint(&f.alice, &f.bob, &1000);
     f.client.burn(&f.bob, &400);
 
-    assert_last_event(
-        &env,
-        &f.client.address,
-        topics(
-            &env,
-            &[
-                Symbol::new(&env, "Burn").into_val(&env),
-                f.bob.into_val(&env),
-            ],
-        ),
-        400i128,
-    );
+    assert_last_event_is(&env, &f.client.address, &Burn { from: f.bob.clone(), amount: 400 });
 }
 
 #[test]
@@ -516,19 +489,7 @@ fn propose_admin_emits_admin_proposed_event() {
 
     f.client.propose_admin(&f.admin, &f.alice);
 
-    assert_last_event(
-        &env,
-        &f.client.address,
-        topics(
-            &env,
-            &[
-                Symbol::new(&env, "AdminProposed").into_val(&env),
-                f.admin.into_val(&env),
-                f.alice.into_val(&env),
-            ],
-        ),
-        (),
-    );
+    assert_last_event_is(&env, &f.client.address, &AdminProposed { proposer: f.admin.clone(), new_admin: f.alice.clone() });
 }
 
 #[test]
@@ -539,19 +500,7 @@ fn accept_admin_emits_admin_transferred_event() {
     f.client.propose_admin(&f.admin, &f.alice);
     f.client.accept_admin(&f.alice);
 
-    assert_last_event(
-        &env,
-        &f.client.address,
-        topics(
-            &env,
-            &[
-                Symbol::new(&env, "AdminTransferred").into_val(&env),
-                f.admin.into_val(&env),
-                f.alice.into_val(&env),
-            ],
-        ),
-        (),
-    );
+    assert_last_event_is(&env, &f.client.address, &AdminTransferred { old_admin: f.admin.clone(), new_admin: f.alice.clone() });
 }
 
 #[test]
@@ -562,19 +511,7 @@ fn cancel_admin_proposal_emits_admin_proposal_cancelled_event() {
     f.client.propose_admin(&f.admin, &f.alice);
     f.client.cancel_admin_proposal(&f.admin);
 
-    assert_last_event(
-        &env,
-        &f.client.address,
-        topics(
-            &env,
-            &[
-                Symbol::new(&env, "AdminProposalCancelled").into_val(&env),
-                f.admin.into_val(&env),
-                f.alice.into_val(&env),
-            ],
-        ),
-        (),
-    );
+    assert_last_event_is(&env, &f.client.address, &AdminProposalCancelled { cancelled_by: f.admin.clone(), new_admin: f.alice.clone() });
 }
 
 #[test]

@@ -1,11 +1,35 @@
 #![cfg(test)]
 
 use super::*;
-use soroban_sdk::{
-    contract, contractimpl, symbol_short,
-    testutils::{Address as _, Ledger as _},
-    vec, Address, AuthorizedFunction, BytesN, Env, IntoVal, Symbol, Val, Vec,
-};
+use soroban_sdk::testutils::{AuthorizedFunction};
+use soroban_sdk::{contract, contractimpl, symbol_short, testutils::{Address as _, Ledger as _}, vec, Address, BytesN, Env, IntoVal, Symbol, Val, Vec};
+
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
 
 #[contract]
 pub struct MockTargetContract;
@@ -509,7 +533,7 @@ fn test_admin_handover_publishes_contractevents() {
         (symbol_short!("adm_prop"), ctx.admin.clone()).into_val(&env),
         new_admin.clone().into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 
     ctx.timelock.cancel_admin_proposal(&ctx.admin);
     let expected = (
@@ -517,7 +541,7 @@ fn test_admin_handover_publishes_contractevents() {
         (symbol_short!("adm_canc"),).into_val(&env),
         ctx.admin.clone().into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 
     ctx.timelock.propose_admin(&ctx.admin, &new_admin);
     ctx.timelock.accept_admin(&new_admin);
@@ -526,7 +550,7 @@ fn test_admin_handover_publishes_contractevents() {
         (symbol_short!("adm_acc"), ctx.admin.clone()).into_val(&env),
         new_admin.clone().into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 }
 
 #[test]
@@ -554,7 +578,7 @@ fn test_operation_lifecycle_publishes_contractevents() {
         (symbol_short!("queue"), op_id.clone()).into_val(&env),
         (start_ts + ctx.min_delay, ctx.target_id.clone()).into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 
     env.ledger()
         .with_mut(|li| li.timestamp = start_ts + ctx.min_delay);
@@ -566,7 +590,7 @@ fn test_operation_lifecycle_publishes_contractevents() {
         (symbol_short!("exec"), op_id.clone()).into_val(&env),
         ctx.target_id.clone().into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 
     let salt2: BytesN<32> = BytesN::from_array(&env, &[10u8; 32]);
     let op2 = ctx.timelock.queue(
@@ -583,7 +607,7 @@ fn test_operation_lifecycle_publishes_contractevents() {
         (symbol_short!("cancel"), op2).into_val(&env),
         ctx.proposer.clone().into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 }
 
 #[test]
@@ -623,7 +647,7 @@ fn test_batch_lifecycle_publishes_contractevents() {
         (symbol_short!("queue"), op_id.clone()).into_val(&env),
         (start_ts + ctx.min_delay, ctx.target_id.clone()).into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 
     env.ledger()
         .with_mut(|li| li.timestamp = start_ts + ctx.min_delay);
@@ -634,6 +658,6 @@ fn test_batch_lifecycle_publishes_contractevents() {
         (symbol_short!("exec"), op_id).into_val(&env),
         calls.into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
     assert_eq!(ctx.target.get_value(), 8);
 }

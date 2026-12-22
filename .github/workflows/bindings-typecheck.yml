@@ -63,7 +63,9 @@ jobs:
           tar xz -f "$ARCHIVE" -C ~/.local/bin stellar
           rm -f "$ARCHIVE"
           chmod +x ~/.local/bin/stellar
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Put stellar-cli on PATH
+        # Separate from the install so a cache hit still exposes the binary.
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Build soroban-forge
         run: cargo build --release --bin soroban-forge
       - name: Scaffold ${{ matrix.template }}
@@ -98,6 +100,29 @@ jobs:
           python-version: "3.12"
       - name: Install Python tooling
         run: pip install mypy stellar-sdk
+      - name: Cache stellar-cli
+        id: cache-stellar-cli
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.local/bin/stellar
+          key: stellar-cli-${{ env.STELLAR_CLI_VERSION }}
+      - name: Install stellar-cli
+        if: steps.cache-stellar-cli.outputs.cache-hit != 'true'
+        # Official binary from stellar-cli releases, pinned to a specific
+        # version. See: https://github.com/stellar/stellar-cli/releases
+        run: |
+          mkdir -p ~/.local/bin
+          ARCHIVE="/tmp/stellar-cli.tar.gz"
+          curl -fsSL \
+            "https://github.com/stellar/stellar-cli/releases/download/${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION#v}-$(uname -m)-unknown-linux-gnu.tar.gz" \
+            -o "$ARCHIVE"
+          echo "${STELLAR_CLI_SHA256}  $ARCHIVE" | sha256sum -c
+          tar xz -f "$ARCHIVE" -C ~/.local/bin stellar
+          rm -f "$ARCHIVE"
+          chmod +x ~/.local/bin/stellar
+      - name: Put stellar-cli on PATH
+        # Separate from the install so a cache hit still exposes the binary.
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Build soroban-forge
         run: cargo build --release --bin soroban-forge
       - name: Generate and type-check Python bindings

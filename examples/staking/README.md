@@ -5,15 +5,11 @@ A staking contract with proportional reward distribution using the O(1)
 [soroban-forge](https://github.com/soroban-forge-labs/soroban-forge) from the
 `staking` template.
 
-The contract takes separate stake and reward tokens, so it can express
-both "stake token A, earn token B" and the classic single-token setup
-(by passing the same address for both).
-
 ## Features
 
-- `deposit` / `withdraw` — manage your stake (using the stake token)
+- `deposit` / `withdraw` — manage your stake
 - `distribute` — admin injects reward tokens, updating the global accumulator
-- `claim` — withdraw your proportional share of rewards (paid in the reward token)
+- `claim` — withdraw your proportional share of rewards (O(1) per user)
 - `get_pending_reward` — preview rewards before claiming
 
 `distribute` requires a non-empty pool. When total stake is zero, it fails with
@@ -44,9 +40,8 @@ stellar contract build
 
 ## Deploy to testnet
 
-The constructor takes `admin` (Address), `stake_token` (Address of the token
-users deposit) and `reward_token` (Address of the token `distribute` pays out).
-Pass the same address for both to get the classic single-token setup.
+The constructor takes `admin` (Address) and `token` (Address of the reward
+token contract):
 
 ```sh
 stellar contract deploy \
@@ -55,3 +50,7 @@ stellar contract deploy \
   --network testnet \
   -- --admin <ADMIN_ADDRESS> --stake_token <STAKE_TOKEN_ADDRESS> --reward_token <REWARD_TOKEN_ADDRESS>
 ```
+
+## Security
+
+This template is a starting point, not audited code. See [security-considerations.md](https://github.com/soroban-forge-labs/soroban-forge/blob/main/docs/security-considerations.md) for what it does and does not protect against.

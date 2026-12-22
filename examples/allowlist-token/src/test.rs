@@ -4,12 +4,42 @@ use soroban_sdk::testutils::Address as _;
 use soroban_sdk::testutils::{Events as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::testutils::Ledger as _;
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
-use soroban_sdk::{Address, Env, IntoVal, Symbol, Val, Vec};
+use soroban_sdk::{Address, Env, IntoVal, Symbol, TryFromVal, Val, Vec};
+
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
 
 fn setup(env: &Env) -> (AllowlistTokenClient<'_>, Address, Address, Address) {
     env.mock_all_auths();
     let admin = Address::generate(env);
-    let id = env.register(AllowlistToken, (&admin,));
+    let id = env.register(
+        AllowlistToken,
+        (&admin, String::from_str(env, "Allowlist Token"), String::from_str(env, "ALT"), 7u32),
+    );
     let client = AllowlistTokenClient::new(env, &id);
     let alice = Address::generate(env);
     let bob = Address::generate(env);
@@ -24,41 +54,65 @@ fn token<'a>(env: &'a Env, client: &AllowlistTokenClient<'_>) -> TokenClient<'a>
 /// Collects the topics of every event emitted so far.
 fn event_topics(env: &Env) -> Vec<Vec<Val>> {
     let mut topics = Vec::new(env);
-    for (_, t, _) in env.events().all().iter() {
+    for (_, t, _) in all_events(&env).iter() {
         topics.push_back(t);
     }
     topics
 }
 
 fn has_event(env: &Env, name: &str) -> bool {
-    let expected: Val = Symbol::new(env, name).into_val(env);
+    let expected = Symbol::new(env, name);
     for t in event_topics(env).iter() {
-        if t.len() >= 2 && t.get(1).unwrap() == expected {
+        // #[contractevent] puts the event name first among the topics.
+        let topic = t.get(0).and_then(|v| Symbol::try_from_val(env, &v).ok());
+        if topic == Some(expected.clone()) {
             return true;
         }
     }
     false
 }
 
-fn assert_authorized_by(env: &Env, address: &Address) { assert!(env.auths().iter().any(|(who, _)| who == address)); }
+fn assert_authorized_by(env: &Env, address: &Address) {
+    assert!(env.auths().iter().any(|(who, _)| who == address));
+}
 
 #[test]
 fn records_auth_for_every_authorized_entrypoint() {
-    let env = Env::default(); let (client, admin, alice, bob) = setup(&env); let token = token(&env, &client); let spender = Address::generate(&env);
+    let env = Env::default();
+    let (client, admin, alice, bob) = setup(&env);
+    let token = token(&env, &client);
+    let spender = Address::generate(&env);
     for who in [&alice, &bob, &spender] { client.add_to_allowlist(&admin, who); }
-    client.mint(&admin, &alice, &1_000); assert_authorized_by(&env, &admin);
-    client.remove_from_allowlist(&admin, &bob); assert_authorized_by(&env, &admin); client.add_to_allowlist(&admin, &bob);
-    client.approve(&alice, &spender, &400, &200); assert_authorized_by(&env, &alice);
-    token.transfer(&alice, &bob, &100); assert_authorized_by(&env, &alice);
-    token.transfer_from(&spender, &alice, &bob, &100); assert_authorized_by(&env, &spender);
-    token.burn(&alice, &100); assert_authorized_by(&env, &alice); token.burn_from(&spender, &alice, &100); assert_authorized_by(&env, &spender);
-    client.propose_admin(&alice); assert_authorized_by(&env, &admin); client.accept_admin(); assert_authorized_by(&env, &alice);
+    client.mint(&admin, &alice, &1_000);
+    assert_authorized_by(&env, &admin);
+    client.remove_from_allowlist(&admin, &bob);
+    assert_authorized_by(&env, &admin);
+    client.add_to_allowlist(&admin, &bob);
+    client.approve(&alice, &spender, &400, &200);
+    assert_authorized_by(&env, &alice);
+    token.transfer(&alice, &bob, &100);
+    assert_authorized_by(&env, &alice);
+    token.transfer_from(&spender, &alice, &bob, &100);
+    assert_authorized_by(&env, &spender);
+    token.burn(&alice, &100);
+    assert_authorized_by(&env, &alice);
+    token.burn_from(&spender, &alice, &100);
+    assert_authorized_by(&env, &spender);
+    client.propose_admin(&alice);
+    assert_authorized_by(&env, &admin);
+    client.accept_admin();
+    assert_authorized_by(&env, &alice);
 }
 
 #[test]
 fn wrong_signer_cannot_add_to_allowlist() {
-    let env = Env::default(); let (client, admin, alice, bob) = setup(&env); let stranger = Address::generate(&env);
-    env.mock_auths(&[MockAuth { address: &stranger, invoke: &MockAuthInvoke { contract: &client.address, fn_name: "add_to_allowlist", args: (&admin, &bob).into_val(&env), sub_invokes: &[] } }]);
+    let env = Env::default();
+    let (client, admin, alice, bob) = setup(&env);
+    let stranger = Address::generate(&env);
+    env.mock_auths(&[MockAuth { address: &stranger, invoke: &MockAuthInvoke {
+        contract: &client.address, fn_name: "add_to_allowlist",
+        args: (&admin, &bob).into_val(&env), sub_invokes: &[],
+    }}]);
     assert!(client.try_add_to_allowlist(&alice, &bob).is_err());
 }
 
@@ -160,7 +214,7 @@ fn burn_reduces_balance_and_supply() {
     token.burn(&alice, &400);
 
     assert_eq!(token.balance(&alice), 600);
-    assert_eq!(token.total_supply(), 600);
+    assert_eq!(client.total_supply(), 600);
 }
 
 #[test]
@@ -277,11 +331,11 @@ fn mint_and_total_supply() {
     client.add_to_allowlist(&admin, &alice);
     client.mint(&admin, &alice, &500);
     assert_eq!(token.balance(&alice), 500);
-    assert_eq!(token.total_supply(), 500);
+    assert_eq!(client.total_supply(), 500);
 
     client.mint(&admin, &alice, &300);
     assert_eq!(token.balance(&alice), 800);
-    assert_eq!(token.total_supply(), 800);
+    assert_eq!(client.total_supply(), 800);
 }
 
 #[test]
@@ -303,10 +357,37 @@ fn mint_overflow_returns_contract_error() {
     assert_eq!(client.balance(&alice), i128::MAX);
     assert_eq!(client.total_supply(), i128::MAX);
 
-    // Minting one more unit would overflow the balance and the supply.
-    assert!(client.try_mint(&admin, &alice, &1).is_err());
+    // Minting even one more unit would overflow the balance and the supply.
+    assert_eq!(
+        client.try_mint(&admin, &alice, &1),
+        Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32)))
+    );
     assert_eq!(client.balance(&alice), i128::MAX);
     assert_eq!(client.total_supply(), i128::MAX);
+}
+
+#[test]
+fn transfer_overflow_returns_contract_error() {
+    let env = Env::default();
+    let (client, admin, alice, bob) = setup(&env);
+
+    client.add_to_allowlist(&admin, &alice);
+    client.add_to_allowlist(&admin, &bob);
+    client.mint(&admin, &alice, &i128::MAX);
+    // Total supply caps minting, so seed Bob's balance directly in storage.
+    env.as_contract(&client.address, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::Balance(bob.clone()), &1i128);
+    });
+
+    // Bob already holds 1, so receiving i128::MAX would overflow his balance.
+    assert_eq!(
+        client.try_transfer(&alice, &bob, &i128::MAX),
+        Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32)))
+    );
+    assert_eq!(client.balance(&alice), i128::MAX);
+    assert_eq!(client.balance(&bob), 1);
 }
 
 #[test]

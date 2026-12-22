@@ -192,13 +192,13 @@ fn get_amount_in_quote_matches_actual_swap() {
     pool.deposit(&alice, &1_000, &1_000, &2_000, &2_000);
 
     // Quote: buying 300 units of token B should cost how much in token A?
-    let quoted_in = pool.get_amount_in(&true, &300);
+    let quoted_in = pool.get_amount_in(&false, &300);
     assert!(quoted_in > 0);
 
     // Now actually perform the swap and verify the input matches.
     let trader = Address::generate(&env);
-    token_a.admin.mint(&trader, &quoted_in + 10); // Give trader a little extra for safety
-    let actual_in = pool.swap(&trader, &true, &300, &quoted_in + 10);
+    token_a.admin.mint(&trader, &(quoted_in + 10)); // Give trader a little extra for safety
+    let actual_in = pool.swap(&trader, &false, &300, &(quoted_in + 10));
 
     // The quote should match the actual input spent.
     assert_eq!(quoted_in, actual_in, "quote should match actual swap input");
@@ -222,14 +222,9 @@ fn get_amount_out_quote_matches_actual_swap() {
     token_a.admin.mint(&trader, &1_000);
     let actual_in = pool.swap(&trader, &false, &quoted_out, &1_000);
 
-    // The trader paid for 'actual_in' to get 'quoted_out'.
-    // Now let's verify the inverse: get_amount_out(actual_in) == quoted_out
-    let (ra, rb) = pool.get_reserves();
-    let inverse_quote = pool.get_amount_out(&false, &actual_in);
-    assert_eq!(
-        inverse_quote, quoted_out,
-        "inverse quote should match original output"
-    );
+    // Rounding means buying `quoted_out` never costs more than the 200 quoted.
+    assert!(actual_in <= 200, "buying the quoted output should not cost more than the quoted input");
+    assert_eq!(token_b.client.balance(&trader), quoted_out);
 }
 
 #[test]

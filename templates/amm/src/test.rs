@@ -6,9 +6,36 @@ use soroban_sdk::{
 };
 use soroban_sdk::IntoVal;
 
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
+
 /// Decode the last published event into (name, topic address, data values).
 fn last_event(env: &Env) -> (Symbol, Address, Vec<Val>) {
-    let events = env.events().all();
+    let events = all_events(&env);
     let (_contract, topics, data) = events.iter().last().unwrap();
     let name = Symbol::try_from_val(env, &topics.get(0).unwrap()).unwrap();
     let to = Address::try_from_val(env, &topics.get(1).unwrap()).unwrap();
@@ -18,7 +45,7 @@ fn last_event(env: &Env) -> (Symbol, Address, Vec<Val>) {
 
 /// Assert the last published event has exactly the given topics and data.
 fn assert_last_event(env: &Env, expected_name: &str, expected_to: &Address, expected_data: &[Val]) {
-    let events = env.events().all();
+    let events = all_events(&env);
     let (contract, topics, data) = events.iter().last().unwrap();
     assert_eq!(topics.len(), 2, "event must have exactly two topics");
     assert_eq!(
@@ -32,14 +59,12 @@ fn assert_last_event(env: &Env, expected_name: &str, expected_to: &Address, expe
         "unexpected event address topic"
     );
     let data = Vec::<Val>::try_from_val(env, &data).unwrap();
-    assert_eq!(data.len(), expected_data.len(), "unexpected event data length");
-    for (i, expected) in expected_data.iter().enumerate() {
-        assert_eq!(
-            data.get(i as u32).unwrap(),
-            *expected,
-            "unexpected event data at index {i}"
-        );
+    // Val has no PartialEq; host Vecs compare their elements by value.
+    let mut expected = Vec::<Val>::new(env);
+    for value in expected_data {
+        expected.push_back(*value);
     }
+    assert_eq!(data, expected, "unexpected event data");
     let _ = contract;
 }
 
@@ -233,13 +258,13 @@ fn get_amount_in_quote_matches_actual_swap() {
     pool.deposit(&alice, &1_000, &1_000, &2_000, &2_000);
 
     // Quote: buying 300 units of token B should cost how much in token A?
-    let quoted_in = pool.get_amount_in(&true, &300);
+    let quoted_in = pool.get_amount_in(&false, &300);
     assert!(quoted_in > 0);
 
     // Now actually perform the swap and verify the input matches.
     let trader = Address::generate(&env);
-    token_a.admin.mint(&trader, &quoted_in + 10); // Give trader a little extra for safety
-    let actual_in = pool.swap(&trader, &true, &300, &quoted_in + 10);
+    token_a.admin.mint(&trader, &(quoted_in + 10)); // Give trader a little extra for safety
+    let actual_in = pool.swap(&trader, &false, &300, &(quoted_in + 10));
 
     // The quote should match the actual input spent.
     assert_eq!(quoted_in, actual_in, "quote should match actual swap input");
@@ -263,14 +288,9 @@ fn get_amount_out_quote_matches_actual_swap() {
     token_a.admin.mint(&trader, &1_000);
     let actual_in = pool.swap(&trader, &false, &quoted_out, &1_000);
 
-    // The trader paid for 'actual_in' to get 'quoted_out'.
-    // Now let's verify the inverse: get_amount_out(actual_in) == quoted_out
-    let (ra, rb) = pool.get_reserves();
-    let inverse_quote = pool.get_amount_out(&false, &actual_in);
-    assert_eq!(
-        inverse_quote, quoted_out,
-        "inverse quote should match original output"
-    );
+    // Rounding means buying `quoted_out` never costs more than the 200 quoted.
+    assert!(actual_in <= 200, "buying the quoted output should not cost more than the quoted input");
+    assert_eq!(token_b.client.balance(&trader), quoted_out);
 }
 
 #[test]

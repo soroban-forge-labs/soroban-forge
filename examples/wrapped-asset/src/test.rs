@@ -4,6 +4,33 @@ use super::*;
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::{token::StellarAssetClient, token::TokenClient, Address, Env};
 
+/// Every event published so far as `(contract, topics, data)` tuples.
+///
+/// soroban-sdk 26 returns XDR events from `env.events().all()`; this converts
+/// them back to the tuple form these tests compare against.
+#[allow(dead_code)]
+fn all_events(
+    env: &soroban_sdk::Env,
+) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+    use soroban_sdk::testutils::Events as _;
+    use soroban_sdk::{xdr, Address, TryFromVal, Val};
+    let mut out = soroban_sdk::Vec::new(env);
+    for event in env.events().all().events() {
+        let Some(contract_id) = &event.contract_id else { continue };
+        let xdr::ContractEventBody::V0(body) = &event.body;
+        let contract =
+            Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
+        let mut topics = soroban_sdk::Vec::new(env);
+        for topic in body.topics.iter() {
+            topics.push_back(Val::try_from_val(env, topic).unwrap());
+        }
+        let data = Val::try_from_val(env, &body.data).unwrap();
+        out.push_back((contract, topics, data));
+    }
+    out
+}
+
+
 struct Tok<'a> {
     address: Address,
     client: TokenClient<'a>,
@@ -104,16 +131,45 @@ fn total_supply_always_matches_locked_underlying() {
 }
 
 #[test]
-#[should_panic]
-fn wrap_overflowing_balance_fails() {
+fn wrap_overflowing_total_supply_returns_overflow_error() {
     let env = Env::default();
     let (contract, token) = setup(&env);
 
-    let user = Address::generate(&env);
-    token.admin.mint(&user, &i128::MAX);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    token.admin.mint(&alice, &i128::MAX);
+    token.admin.mint(&bob, &1);
 
-    contract.wrap(&user, &1);
-    contract.wrap(&user, &1);
+    contract.wrap(&alice, &i128::MAX);
+    assert_eq!(contract.total_supply(), i128::MAX);
+
+    let result = contract.try_wrap(&bob, &1);
+    assert_eq!(result, Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32))));
+    assert_eq!(contract.total_supply(), i128::MAX);
+    assert_eq!(contract.balance_of(&bob), 0);
+}
+
+#[test]
+fn wrap_overflowing_balance_returns_overflow_error() {
+    let env = Env::default();
+    let (contract, token) = setup(&env);
+
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    token.admin.mint(&alice, &i128::MAX);
+    token.admin.mint(&bob, &1);
+
+    contract.wrap(&alice, &i128::MAX);
+    // Move a single unit to bob so his balance is 1, then have him wrap
+    // i128::MAX - 1 more: the total supply fits, but his balance would not.
+    let wrapper_token = TokenClient::new(&env, &contract.address);
+    wrapper_token.transfer(&alice, &bob, &1);
+    assert_eq!(contract.balance_of(&bob), 1);
+
+    token.admin.mint(&bob, &(i128::MAX - 1));
+    let result = contract.try_wrap(&bob, &(i128::MAX - 1));
+    assert_eq!(result, Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32))));
+    assert_eq!(contract.balance_of(&bob), 1);
 }
 
 #[test]
@@ -222,7 +278,7 @@ fn token_ops_publish_contractevents() {
         (symbol_short!("approve"), alice.clone(), spender.clone()).into_val(&env),
         (150_i128, 1_000_u32).into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 
     wrapper.transfer(&alice, &bob, &100);
     let expected = (
@@ -230,7 +286,7 @@ fn token_ops_publish_contractevents() {
         (symbol_short!("transfer"), alice.clone(), bob.clone()).into_val(&env),
         100_i128.into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 
     wrapper.transfer_from(&spender, &alice, &bob, &50);
     let expected = (
@@ -238,7 +294,7 @@ fn token_ops_publish_contractevents() {
         (symbol_short!("transfer"), alice.clone(), bob.clone()).into_val(&env),
         50_i128.into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 
     wrapper.burn(&alice, &20);
     let expected = (
@@ -246,7 +302,7 @@ fn token_ops_publish_contractevents() {
         (symbol_short!("burn"), alice.clone()).into_val(&env),
         20_i128.into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 
     wrapper.burn_from(&spender, &alice, &30);
     let expected = (
@@ -254,7 +310,7 @@ fn token_ops_publish_contractevents() {
         (symbol_short!("burn"), alice.clone()).into_val(&env),
         30_i128.into_val(&env),
     );
-    assert_eq!(env.events().all(), vec![&env, expected]);
+    assert_eq!(all_events(&env), vec![&env, expected]);
 }
 
 #[test]
@@ -267,20 +323,24 @@ fn wrap_and_unwrap_publish_underlying_transfer_events() {
     token.admin.mint(&alice, &1_000);
 
     contract.wrap(&alice, &400);
-    let expected = (
-        token.address.clone(),
-        (symbol_short!("transfer"), alice.clone(), contract.address.clone()).into_val(&env),
-        400_i128.into_val(&env),
+    // The SAC adds the asset name as a fourth topic, so compare the first three.
+    let (contract_id, topics, data) = all_events(&env).last().unwrap();
+    assert_eq!(contract_id, token.address);
+    assert_eq!(
+        topics.slice(0..3),
+        (symbol_short!("transfer"), alice.clone(), contract.address.clone()).into_val(&env)
     );
-    assert_eq!(env.events().all().iter().last(), Some(expected));
+    assert_eq!(<i128 as soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>::try_from_val(&env, &data).unwrap(), 400);
 
     contract.unwrap(&alice, &150);
-    let expected = (
-        token.address.clone(),
-        (symbol_short!("transfer"), contract.address.clone(), alice).into_val(&env),
-        150_i128.into_val(&env),
+    // The SAC adds the asset name as a fourth topic, so compare the first three.
+    let (contract_id, topics, data) = all_events(&env).last().unwrap();
+    assert_eq!(contract_id, token.address);
+    assert_eq!(
+        topics.slice(0..3),
+        (symbol_short!("transfer"), contract.address.clone(), alice.clone()).into_val(&env)
     );
-    assert_eq!(env.events().all().iter().last(), Some(expected));
+    assert_eq!(<i128 as soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>::try_from_val(&env, &data).unwrap(), 150);
 }
 
 

@@ -28,6 +28,7 @@ pub enum VaultError {
     ZeroAssets = 6,
     EmptyVaultYield = 7,
     InsufficientAllowance = 8,
+    Overflow = 9,
 }
 
 #[contracttype]
@@ -52,6 +53,21 @@ fn write_shares(env: &Env, account: &Address, shares: i128) {
     env.storage()
         .persistent()
         .extend_ttl(&key, SHARES_TTL_THRESHOLD, SHARES_TTL);
+}
+
+/// Compute `(amount * numerator) / denominator` with checked arithmetic so
+/// large vault balances cannot overflow before the division.
+fn checked_mul_div(
+    amount: i128,
+    numerator: i128,
+    denominator: i128,
+) -> Result<i128, VaultError> {
+    let product = amount
+        .checked_mul(numerator)
+        .ok_or(VaultError::Overflow)?;
+    product
+        .checked_div(denominator)
+        .ok_or(VaultError::Overflow)
 }
 
 #[contract]
@@ -110,9 +126,9 @@ impl YieldVaultContract {
     ///
     /// Rounding policy: always rounds DOWN (truncating integer division),
     /// which strictly favours the vault / existing shareholders.
-    pub fn convert_to_shares(env: Env, assets: i128) -> i128 {
+    pub fn convert_to_shares(env: Env, assets: i128) -> Result<i128, VaultError> {
         if assets <= 0 {
-            return 0;
+            return Ok(0);
         }
 
         let total_assets = Self::total_assets(env.clone());
@@ -120,13 +136,10 @@ impl YieldVaultContract {
 
         if total_shares == 0 || total_assets == 0 {
             // Initial 1:1 exchange rate
-            assets
+            Ok(assets)
         } else {
             // Floor division: (assets * total_shares) / total_assets
-            assets
-                .checked_mul(total_shares)
-                .expect("multiplication overflow")
-                / total_assets
+            checked_mul_div(assets, total_shares, total_assets)
         }
     }
 
@@ -134,22 +147,19 @@ impl YieldVaultContract {
     ///
     /// Rounding policy: always rounds DOWN (truncating integer division),
     /// which strictly favours the vault / remaining shareholders.
-    pub fn convert_to_assets(env: Env, shares: i128) -> i128 {
+    pub fn convert_to_assets(env: Env, shares: i128) -> Result<i128, VaultError> {
         if shares <= 0 {
-            return 0;
+            return Ok(0);
         }
 
         let total_assets = Self::total_assets(env.clone());
         let total_shares = Self::total_shares(env);
 
         if total_shares == 0 {
-            0
+            Ok(0)
         } else {
             // Floor division: (shares * total_assets) / total_shares
-            shares
-                .checked_mul(total_assets)
-                .expect("multiplication overflow")
-                / total_shares
+            checked_mul_div(shares, total_assets, total_shares)
         }
     }
 
@@ -171,7 +181,7 @@ impl YieldVaultContract {
         }
 
         let asset_address = Self::asset(env.clone())?;
-        let shares = Self::convert_to_shares(env.clone(), assets);
+        let shares = Self::convert_to_shares(env.clone(), assets)?;
         if shares <= 0 {
             return Err(VaultError::ZeroShares);
         }
@@ -220,7 +230,7 @@ impl YieldVaultContract {
         }
 
         let asset_address = Self::asset(env.clone())?;
-        let assets = Self::convert_to_assets(env.clone(), shares);
+        let assets = Self::convert_to_assets(env.clone(), shares)?;
         if assets <= 0 {
             return Err(VaultError::ZeroAssets);
         }

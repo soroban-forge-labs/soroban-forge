@@ -1,3 +1,5 @@
+extern crate std;
+
 use super::*;
 use soroban_sdk::{
     testutils::storage::{Instance as _, Persistent as _},
@@ -5,30 +7,62 @@ use soroban_sdk::{
     Env, String,
 };
 
+/// Deploy a fresh contract; the constructor sets it up in the v2 layout.
+fn deploy(env: &Env, counter: u32, name: &str) -> (Address, Address) {
+    let admin = Address::generate(env);
+    let contract_id = env.register(
+        StorageMigration,
+        (admin.clone(), counter, String::from_str(env, name)),
+    );
+    (contract_id, admin)
+}
+
+/// A contract upgraded from v1: only the v1 counter and the admin (stored by
+/// the v1 code) exist. Deploying runs the constructor, so the v2 keys it wrote
+/// are removed again to reproduce the v1 layout.
+fn deploy_v1(env: &Env, v1_counter: u32, in_persistent: bool) -> (Address, Address) {
+    let (contract_id, admin) = deploy(env, 0, "unused");
+    env.as_contract(&contract_id, || {
+        let persistent = env.storage().persistent();
+        persistent.remove(&DataKey::CounterV2);
+        persistent.remove(&DataKey::NameV2);
+        env.storage().instance().remove(&DataKey::Version);
+        if in_persistent {
+            persistent.set(&DataKey::CounterV1, &v1_counter);
+        } else {
+            env.storage().instance().set(&DataKey::CounterV1, &v1_counter);
+        }
+    });
+    (contract_id, admin)
+}
+
 #[test]
-fn test_init_v2_state() {
+fn test_constructor_sets_v2_state() {
     let env = Env::default();
-    let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
-
-    let initial_counter = 42;
-    let name = String::from_str(&env, "Alice");
-
-    client.init(&Address::generate(&env), &initial_counter, &name);
+    let (contract_id, _) = deploy(&env, 42, "Alice");
+    let client = StorageMigrationClient::new(&env, &contract_id);
 
     assert_eq!(client.get_counter(), 42);
-    assert_eq!(client.get_name(), name);
+    assert_eq!(client.get_name(), String::from_str(&env, "Alice"));
     assert_eq!(client.version(), 2);
+}
+
+#[test]
+fn test_constructor_stores_the_admin() {
+    let env = Env::default();
+    let (contract_id, admin) = deploy(&env, 0, "Alice");
+
+    let stored: Address =
+        env.as_contract(&contract_id, || env.storage().instance().get(&DataKey::Admin).unwrap());
+    assert_eq!(stored, admin);
 }
 
 #[test]
 fn test_increment() {
     let env = Env::default();
-    let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
+    let (contract_id, _) = deploy(&env, 10, "Bob");
+    let client = StorageMigrationClient::new(&env, &contract_id);
 
-    let initial_counter = 10;
-    let name = String::from_str(&env, "Bob");
-
-    client.init(&Address::generate(&env), &initial_counter, &name);
     client.increment();
     client.increment();
 
@@ -38,9 +72,8 @@ fn test_increment() {
 #[test]
 fn test_set_name() {
     let env = Env::default();
-    let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
-
-    client.init(&Address::generate(&env), &0, &String::from_str(&env, "original"));
+    let (contract_id, _) = deploy(&env, 0, "original");
+    let client = StorageMigrationClient::new(&env, &contract_id);
     assert_eq!(client.get_name(), String::from_str(&env, "original"));
 
     let new_name = String::from_str(&env, "updated");
@@ -50,142 +83,147 @@ fn test_set_name() {
 }
 
 #[test]
-fn test_migration_from_v1_to_v2() {
+fn test_counter_overflow_is_rejected() {
     let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
+    let (contract_id, _) = deploy(&env, u32::MAX, "max");
     let client = StorageMigrationClient::new(&env, &contract_id);
 
-    // Simulate v1 state: directly write to storage using v1 key
-    env.as_contract(&contract_id, || {
-        let v1_counter = 100u32;
-        env.storage()
-            .instance()
-            .set(&DataKey::CounterV1, &v1_counter);
-        env.storage().instance().set(&DataKey::Version, &1u32);
-    });
-
-    // Call a v2 function which should trigger migration
-    let name = String::from_str(&env, "migrated");
-    client.set_name(&name);
-
-    // Verify migration occurred
-    assert_eq!(client.version(), 2);
-    assert_eq!(client.get_counter(), 100); // v1 counter preserved
-    assert_eq!(client.get_name(), name);
+    assert_eq!(
+        client.try_increment(),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::CounterOverflow as u32
+        )))
+    );
+    assert_eq!(client.get_counter(), u32::MAX);
 }
 
 #[test]
-fn test_migration_idempotency() {
+fn test_getters_do_not_migrate() {
     let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
+    let (contract_id, _) = deploy_v1(&env, 100, false);
     let client = StorageMigrationClient::new(&env, &contract_id);
 
-    // Set initial v1 state
+    // Reads already show the migrated values...
+    assert_eq!(client.get_counter(), 100);
+    assert_eq!(client.get_name(), String::from_str(&env, "migrated"));
+
+    // ...but write nothing: the v1 layout is untouched.
+    assert_eq!(client.version(), 1);
     env.as_contract(&contract_id, || {
-        let v1_counter = 50u32;
-        env.storage()
-            .instance()
-            .set(&DataKey::CounterV1, &v1_counter);
-        env.storage().instance().set(&DataKey::Version, &1u32);
+        assert!(env.storage().instance().has(&DataKey::CounterV1));
+        assert!(!env.storage().persistent().has(&DataKey::CounterV2));
+        assert!(!env.storage().persistent().has(&DataKey::NameV2));
+        assert!(!env.storage().instance().has(&DataKey::Version));
     });
+}
 
-    // Trigger migration
-    client.increment();
-    let first_counter = client.get_counter();
-    assert_eq!(first_counter, 51);
+#[test]
+fn test_admin_migrate_moves_v1_data() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (contract_id, admin) = deploy_v1(&env, 100, true);
+    let client = StorageMigrationClient::new(&env, &contract_id);
 
-    // Call functions multiple times to ensure migration doesn't run again
-    client.increment();
-    client.increment();
-    let second_counter = client.get_counter();
-    assert_eq!(second_counter, 53);
+    client.migrate();
 
-    // Version should still be 2 (not re-migrated)
+    assert_eq!(
+        env.auths(),
+        std::vec![(
+            admin,
+            soroban_sdk::testutils::AuthorizedInvocation {
+                function: soroban_sdk::testutils::AuthorizedFunction::Contract((
+                    contract_id.clone(),
+                    soroban_sdk::Symbol::new(&env, "migrate"),
+                    soroban_sdk::vec![&env],
+                )),
+                sub_invocations: std::vec![],
+            }
+        )]
+    );
     assert_eq!(client.version(), 2);
+    assert_eq!(client.get_counter(), 100);
+    assert_eq!(client.get_name(), String::from_str(&env, "migrated"));
+    env.as_contract(&contract_id, || {
+        assert!(!env.storage().persistent().has(&DataKey::CounterV1));
+        assert!(!env.storage().instance().has(&DataKey::CounterV1));
+    });
+}
+
+#[test]
+fn test_migrate_requires_the_admin() {
+    let env = Env::default();
+    let (contract_id, _) = deploy_v1(&env, 5, false);
+    let client = StorageMigrationClient::new(&env, &contract_id);
+
+    // No authorization mocked: only the admin may migrate.
+    assert!(client.try_migrate().is_err());
+    assert_eq!(client.version(), 1);
+}
+
+#[test]
+fn test_migrate_is_idempotent() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (contract_id, _) = deploy_v1(&env, 50, false);
+    let client = StorageMigrationClient::new(&env, &contract_id);
+
+    client.migrate();
+    client.increment();
+    client.migrate();
+
+    assert_eq!(client.get_counter(), 51);
+    assert_eq!(client.version(), 2);
+}
+
+#[test]
+fn test_state_change_migrates_lazily() {
+    let env = Env::default();
+    let (contract_id, _) = deploy_v1(&env, 100, false);
+    let client = StorageMigrationClient::new(&env, &contract_id);
+
+    let name = String::from_str(&env, "renamed");
+    client.set_name(&name);
+
+    assert_eq!(client.version(), 2);
+    assert_eq!(client.get_counter(), 100);
+    assert_eq!(client.get_name(), name);
 }
 
 #[test]
 fn test_migration_preserves_v1_counter() {
     let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
+    let (contract_id, _) = deploy_v1(&env, 999, false);
     let client = StorageMigrationClient::new(&env, &contract_id);
 
-    // Write v1 state with a specific counter value
+    client.increment();
+
+    assert_eq!(client.get_counter(), 1000);
+}
+
+#[test]
+fn test_migration_keeps_an_existing_name() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (contract_id, _) = deploy_v1(&env, 7, false);
+    let client = StorageMigrationClient::new(&env, &contract_id);
+    let kept = String::from_str(&env, "kept");
     env.as_contract(&contract_id, || {
-        let original_counter = 999u32;
-        env.storage()
-            .instance()
-            .set(&DataKey::CounterV1, &original_counter);
-        env.storage().instance().set(&DataKey::Version, &1u32);
+        env.storage().persistent().set(&DataKey::NameV2, &kept);
     });
 
-    // Migrate to v2
-    client.increment();
-
-    // The v1 counter should be preserved and incremented by 1
-    assert_eq!(client.get_counter(), 999 + 1);
-}
-
-#[test]
-fn test_v2_state_functions_without_v1_data() {
-    let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
-    let client = StorageMigrationClient::new(&env, &contract_id);
-
-    // Initialize with v2 state (no v1 migration)
-    let initial_counter = 5;
-    let name = String::from_str(&env, "v2_init");
-
-    client.init(&Address::generate(&env), &initial_counter, &name);
-
-    // All operations should work without issues
-    assert_eq!(client.get_counter(), 5);
-    assert_eq!(client.get_name(), name);
-
-    client.increment();
-    assert_eq!(client.get_counter(), 6);
-
-    let new_name = String::from_str(&env, "v2_updated");
-    client.set_name(&new_name);
-    assert_eq!(client.get_name(), new_name);
-}
-
-#[test]
-fn test_default_values_when_no_state() {
-    let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
-    let client = StorageMigrationClient::new(&env, &contract_id);
-
-    // Reads before `init` fail with NotInitialized and write nothing...
-    assert_eq!(client.try_get_counter(), Err(Ok(soroban_sdk::Error::from_contract_error(Error::NotInitialized as u32))));
-    assert_eq!(client.try_get_name(), Err(Ok(soroban_sdk::Error::from_contract_error(Error::NotInitialized as u32))));
-
-    // ...so a later `init` still succeeds.
-    env.mock_all_auths();
-    client.init(
-        &Address::generate(&env),
-        &0u32,
-        &String::from_str(&env, "unknown"),
-    );
-    assert_eq!(client.get_counter(), 0);
-    assert_eq!(client.get_name(), String::from_str(&env, "unknown"));
+    // The pending read and the migration both keep the stored name.
+    assert_eq!(client.get_name(), kept);
+    client.migrate();
+    assert_eq!(client.get_name(), kept);
+    assert_eq!(client.get_counter(), 7);
 }
 
 #[test]
 fn test_migration_with_multiple_data_points() {
     let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
+    let (contract_id, _) = deploy_v1(&env, 42, false);
     let client = StorageMigrationClient::new(&env, &contract_id);
 
-    // Simulate complex v1 state
-    env.as_contract(&contract_id, || {
-        env.storage()
-            .instance()
-            .set(&DataKey::CounterV1, &42u32);
-        env.storage().instance().set(&DataKey::Version, &1u32);
-    });
-
-    // Perform multiple v2 operations
     client.set_name(&String::from_str(&env, "first"));
     assert_eq!(client.get_counter(), 42);
     assert_eq!(client.get_name(), String::from_str(&env, "first"));
@@ -195,102 +233,54 @@ fn test_migration_with_multiple_data_points() {
 
     client.set_name(&String::from_str(&env, "second"));
     assert_eq!(client.get_name(), String::from_str(&env, "second"));
-
-    // Verify version is still 2 (no re-migration)
     assert_eq!(client.version(), 2);
 }
 
 #[test]
-#[should_panic]
-fn test_init_twice_fails() {
+fn test_calls_without_any_state_fail_without_writing() {
     let env = Env::default();
-    let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
-
-    client.init(&Address::generate(&env), &1, &String::from_str(&env, "first"));
-    client.init(&Address::generate(&env), &999, &String::from_str(&env, "overwrite"));
-}
-
-#[test]
-fn test_second_init_leaves_state_untouched() {
-    let env = Env::default();
-    let client = StorageMigrationClient::new(&env, &env.register(StorageMigration, ()));
-
-    let name = String::from_str(&env, "first");
-    client.init(&Address::generate(&env), &1, &name);
-    client.increment();
-
-    assert!(client
-        .try_init(&Address::generate(&env), &999, &String::from_str(&env, "overwrite"))
-        .is_err());
-    assert_eq!(client.get_counter(), 2);
-    assert_eq!(client.get_name(), name);
-}
-
-#[test]
-fn test_init_cannot_clobber_migrated_v1_state() {
-    let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
-    let client = StorageMigrationClient::new(&env, &contract_id);
-
-    // A contract upgraded from v1 with live data.
+    let (contract_id, _) = deploy(&env, 0, "unused");
+    // Storage holding neither layout (no v1 counter, no version marker).
     env.as_contract(&contract_id, || {
-        env.storage().instance().set(&DataKey::CounterV1, &77u32);
-        env.storage().instance().set(&DataKey::Version, &1u32);
+        env.storage().persistent().remove(&DataKey::CounterV2);
+        env.storage().persistent().remove(&DataKey::NameV2);
+        env.storage().instance().remove(&DataKey::Version);
     });
+    let client = StorageMigrationClient::new(&env, &contract_id);
+    let not_initialized = soroban_sdk::Error::from_contract_error(Error::NotInitialized as u32);
 
-    // init would otherwise migrate and then overwrite the migrated counter.
-    assert!(client
-        .try_init(&Address::generate(&env), &0, &String::from_str(&env, "reset"))
-        .is_err());
-
-    // The migration example still works end to end.
-    assert_eq!(client.get_counter(), 77);
-    assert_eq!(client.get_name(), String::from_str(&env, "migrated"));
-    assert_eq!(client.version(), 2);
+    assert_eq!(client.try_get_counter(), Err(Ok(not_initialized)));
+    assert_eq!(client.try_get_name(), Err(Ok(not_initialized)));
+    assert_eq!(client.try_increment(), Err(Ok(not_initialized)));
+    assert_eq!(client.version(), 0);
 }
 
 #[test]
 fn test_storage_survives_ledger_advance_past_default_ttl() {
     let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
+    let (contract_id, _) = deploy(&env, 42, "Alice");
     let client = StorageMigrationClient::new(&env, &contract_id);
-
-    let initial_counter = 42;
     let name = String::from_str(&env, "Alice");
-    client.init(&Address::generate(&env), &initial_counter, &name);
-
-    // Verify initial state and TTL extensions
-    assert_eq!(client.get_counter(), 42);
-    assert_eq!(client.get_name(), name);
-    assert_eq!(client.version(), 2);
 
     env.as_contract(&contract_id, || {
         assert!(env.storage().instance().get_ttl() >= INSTANCE_TTL_THRESHOLD);
         assert!(
             env.storage().persistent().get_ttl(&DataKey::CounterV2) >= PERSISTENT_TTL_THRESHOLD
         );
-        assert!(
-            env.storage().persistent().get_ttl(&DataKey::NameV2) >= PERSISTENT_TTL_THRESHOLD
-        );
+        assert!(env.storage().persistent().get_ttl(&DataKey::NameV2) >= PERSISTENT_TTL_THRESHOLD);
     });
 
-    // Advance ledger sequence past the default TTL (in test env, default TTL is 4096 ledgers).
-    // Our extended TTL is 30 days (518,400 ledgers).
+    // Past the test environment's default TTL (4096 ledgers); ours is 30 days.
     env.ledger().with_mut(|li| li.sequence_number += 10_000);
-
-    // Assert that the contract and persistent data continue to function
     assert_eq!(client.get_counter(), 42);
     assert_eq!(client.get_name(), name);
 
-    // State changes extend TTL again and succeed
+    // State changes extend TTLs again.
     client.increment();
     assert_eq!(client.get_counter(), 43);
-
     let updated_name = String::from_str(&env, "Bob");
     client.set_name(&updated_name);
-    assert_eq!(client.get_name(), updated_name);
 
-    // Advance ledger again by 20,000 ledgers
     env.ledger().with_mut(|li| li.sequence_number += 20_000);
     assert_eq!(client.get_counter(), 43);
     assert_eq!(client.get_name(), updated_name);
@@ -299,29 +289,15 @@ fn test_storage_survives_ledger_advance_past_default_ttl() {
 #[test]
 fn test_migrated_storage_survives_ledger_advance() {
     let env = Env::default();
-    let contract_id = env.register(StorageMigration, ());
+    env.mock_all_auths();
+    let (contract_id, _) = deploy_v1(&env, 100, true);
     let client = StorageMigrationClient::new(&env, &contract_id);
 
-    // Simulate v1 persistent state
-    env.as_contract(&contract_id, || {
-        env.storage()
-            .persistent()
-            .set(&DataKey::CounterV1, &100u32);
-        env.storage().instance().set(&DataKey::Version, &1u32);
-    });
-
-    // Trigger migration
-    assert_eq!(client.get_counter(), 100);
-    assert_eq!(client.get_name(), String::from_str(&env, "migrated"));
-    assert_eq!(client.version(), 2);
-
-    // Advance past default TTL
+    client.migrate();
     env.ledger().with_mut(|li| li.sequence_number += 10_000);
 
-    // Assert preserved data survives
     assert_eq!(client.get_counter(), 100);
     assert_eq!(client.get_name(), String::from_str(&env, "migrated"));
-
     client.increment();
     assert_eq!(client.get_counter(), 101);
 }
