@@ -1,0 +1,30 @@
+# Builds the workspace on the minimum supported Rust version, so a newer-only
+# language or library feature, or a dependency that needs one, cannot slip in
+# unnoticed. Keep the toolchain here in step with `rust-version` in Cargo.toml.
+#
+# If a dependency bump breaks this job, re-resolve with
+# `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update`.
+name: msrv
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build workspace on 1.84
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.84"
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - name: cargo build --workspace
+        run: cargo build --workspace --locked
