@@ -64,12 +64,15 @@ fn main() {
 
     // Intercept `completions <shell>` before full dispatch so we have access
     // to the complete clap `Command` tree (needed by clap_complete::generate).
-    if raw_args.get(1).map(String::as_str) == Some("completions")
-        && !raw_args.iter().any(|a| a == "--help" || a == "-h")
-    {
+    // Global flags may precede the subcommand (`-q completions bash`,
+    // `--color never completions bash`), so locate it after skipping them.
+    if let Some(idx) = shortcut_index(&raw_args, "completions") {
         use clap_complete::{generate, shells};
 
-        let shell_arg = raw_args.get(2).map(String::as_str).unwrap_or("");
+        let shell_arg = first_positional(&raw_args, idx + 1)
+            .and_then(|i| raw_args.get(i))
+            .map(String::as_str)
+            .unwrap_or("");
         let mut cmd = soroban_forge_core::cli::build_command(&plugins);
         let mut stdout = std::io::stdout();
         match shell_arg {
@@ -96,9 +99,9 @@ fn main() {
     // Spawn the background version-check thread. It returns immediately.
     let update_handle = soroban_forge_update_check::spawn(offline, update_check_enabled);
     // Intercept `man [--out-dir DIR]` to generate man pages via clap_mangen.
-    if raw_args.get(1).map(String::as_str) == Some("man")
-        && !raw_args.iter().any(|a| a == "--help" || a == "-h")
-    {
+    // As with `completions`, global flags may come first
+    // (`--color never man`).
+    if shortcut_index(&raw_args, "man").is_some() {
         let out_dir = raw_args
             .windows(2)
             .find(|w| w[0] == "--out-dir")
@@ -127,6 +130,88 @@ fn main() {
 
     // Print the update hint (if any) after the command has finished.
     soroban_forge_update_check::wait_and_print(update_handle);
+}
+
+/// Index of the `completions`/`man` shortcut subcommand in `args`, allowing
+/// global flags before it (`soroban-forge -q completions bash`,
+/// `soroban-forge --color never man`). Returns `None` when the first
+/// positional argument is something else, when a flag we don't recognise
+/// comes first (clap reports it), or when `--help`/`-h` appears anywhere —
+/// help goes through normal dispatch so clap prints it.
+fn shortcut_index(args: &[String], name: &str) -> Option<usize> {
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        return None;
+    }
+    let idx = first_positional(args, 1)?;
+    (args[idx] == name).then_some(idx)
+}
+
+/// Index of the first positional argument at or after `start`, skipping the
+/// global flags defined in `soroban_forge_core::cli::build_command`
+/// (including the values of flags that take one, so `--cwd completions`
+/// doesn't mistake the directory for the subcommand). `None` if an
+/// unrecognised flag, `--`, or the end of `args` comes first.
+fn first_positional(args: &[String], start: usize) -> Option<usize> {
+    // Global flags that take no value / take a value; keep in sync with
+    // `build_command`. `--list`, `--help` and `--version` are deliberately
+    // absent: they are handled by normal dispatch, not the shortcuts.
+    const BOOL_LONGS: &[&str] = &["--verbose", "--quiet", "--json", "--yes", "--offline"];
+    const VALUE_LONGS: &[&str] = &[
+        "--log-file",
+        "--log-level",
+        "--cwd",
+        "--color",
+        "--timeout",
+        "--config",
+    ];
+
+    let mut i = start;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if !arg.starts_with('-') || arg == "-" {
+            return Some(i);
+        }
+        if let Some(long) = arg.strip_prefix("--") {
+            let (flag, inline_value) = match long.split_once('=') {
+                Some((flag, _)) => (flag, true),
+                None => (long, false),
+            };
+            let flag = format!("--{flag}");
+            if BOOL_LONGS.contains(&flag.as_str()) && !inline_value {
+                i += 1;
+            } else if VALUE_LONGS.contains(&flag.as_str()) {
+                // `--color=never` carries its value; `--color never`
+                // consumes the next argument.
+                i += if inline_value { 1 } else { 2 };
+            } else {
+                return None;
+            }
+        } else {
+            // Short flags, possibly combined (`-vq`); `-C` takes a value,
+            // attached (`-Cdir`) or as the next argument (`-C dir`).
+            let mut chars = arg[1..].char_indices();
+            let mut consumed_next = false;
+            let mut recognised = true;
+            for (pos, ch) in &mut chars {
+                match ch {
+                    'v' | 'q' | 'y' => {}
+                    'C' => {
+                        consumed_next = pos + ch.len_utf8() == arg.len() - 1;
+                        break;
+                    }
+                    _ => {
+                        recognised = false;
+                        break;
+                    }
+                }
+            }
+            if !recognised {
+                return None;
+            }
+            i += if consumed_next { 2 } else { 1 };
+        }
+    }
+    None
 }
 
 /// Check whether the update check should run based on environment variables
@@ -164,9 +249,8 @@ fn generate_man_pages(cmd: &clap::Command, out_dir: &std::path::Path) {
     let filename = format!("{name}.1");
     let path = out_dir.join(&filename);
 
-    let render_res = std::fs::File::create(&path).and_then(|mut f| {
-        clap_mangen::Man::new(cmd.clone()).render(&mut f)
-    });
+    let render_res = std::fs::File::create(&path)
+        .and_then(|mut f| clap_mangen::Man::new(cmd.clone()).render(&mut f));
     match render_res {
         Ok(()) => println!("wrote {}", path.display()),
         Err(e) => eprintln!("warning: could not write {}: {e}", path.display()),
@@ -175,8 +259,95 @@ fn generate_man_pages(cmd: &clap::Command, out_dir: &std::path::Path) {
     for sub in cmd.get_subcommands() {
         // Rename subcommand to include the parent name so the man file is
         // `soroban-forge-new.1` rather than `new.1`.
-        let sub_name: &'static str = Box::leak(format!("{name}-{}", sub.get_name()).into_boxed_str());
+        let sub_name: &'static str =
+            Box::leak(format!("{name}-{}", sub.get_name()).into_boxed_str());
         let renamed = sub.clone().name(sub_name);
         generate_man_pages(&renamed, out_dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shortcut_index;
+
+    fn args(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn shortcut_found_without_global_flags() {
+        assert_eq!(
+            shortcut_index(
+                &args(&["soroban-forge", "completions", "bash"]),
+                "completions"
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            shortcut_index(&args(&["soroban-forge", "man"]), "man"),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn shortcut_found_after_global_flags() {
+        // The cases from #887.
+        assert_eq!(
+            shortcut_index(
+                &args(&["soroban-forge", "-q", "completions", "bash"]),
+                "completions"
+            ),
+            Some(2)
+        );
+        assert_eq!(
+            shortcut_index(&args(&["soroban-forge", "--color", "never", "man"]), "man"),
+            Some(3)
+        );
+        // Value flags in `=` and attached-short form, combined shorts.
+        assert_eq!(
+            shortcut_index(
+                &args(&["soroban-forge", "--color=never", "-vq", "man"]),
+                "man"
+            ),
+            Some(3)
+        );
+        assert_eq!(
+            shortcut_index(
+                &args(&["soroban-forge", "-C", "some/dir", "completions", "zsh"]),
+                "completions"
+            ),
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn flag_values_are_not_mistaken_for_the_subcommand() {
+        assert_eq!(
+            shortcut_index(
+                &args(&["soroban-forge", "--cwd", "completions", "doctor"]),
+                "completions"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn other_subcommands_and_dispatch_flags_do_not_match() {
+        assert_eq!(
+            shortcut_index(&args(&["soroban-forge", "-q", "doctor"]), "man"),
+            None
+        );
+        assert_eq!(
+            shortcut_index(&args(&["soroban-forge", "--list", "man"]), "man"),
+            None
+        );
+        assert_eq!(
+            shortcut_index(&args(&["soroban-forge", "--bogus", "man"]), "man"),
+            None
+        );
+        assert_eq!(
+            shortcut_index(&args(&["soroban-forge", "-q", "man", "--help"]), "man"),
+            None
+        );
     }
 }
