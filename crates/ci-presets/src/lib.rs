@@ -673,7 +673,10 @@ pub struct CiPresetsPlugin;
 pub fn ci_init_args() -> Vec<Arg> {
     vec![
         Arg::new("provider").long("provider").default_value("github")
-            .help("CI provider(s) — one of `github`, `gitlab`, `circleci`, `azure`, `bitbucket`, `woodpecker`, `buildkite`, or a comma-separated list (e.g. `github,gitlab`)"),
+            .help(format!(
+                "CI provider(s) — one of {}, or a comma-separated list (e.g. `github,gitlab`)",
+                available_providers().join(", ")
+            )),
         Arg::new("deploy").long("deploy").action(ArgAction::SetTrue),
         Arg::new("security-scan").long("security-scan").action(ArgAction::SetTrue),
         Arg::new("coverage").long("coverage").action(ArgAction::SetTrue),
