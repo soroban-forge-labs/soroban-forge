@@ -55,3 +55,21 @@ fn doctor_list_checks_and_check_selection_work() {
     assert!(parsed.is_array(), "{selected_stdout}");
     assert_eq!(parsed[0]["name"], "stellar-cli");
 }
+
+#[test]
+fn doctor_reads_global_json_and_yes_before_or_after_the_subcommand() {
+    for args in [
+        vec!["--json", "--yes", "doctor", "--check", "stellar-cli"],
+        vec!["doctor", "--json", "--yes", "--check", "stellar-cli"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_soroban-forge"))
+            .args(args)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&stdout)
+            .expect("global --json should produce a JSON array in either position");
+        assert!(parsed.is_array(), "{stdout}");
+        assert_eq!(parsed[0]["name"], "stellar-cli");
+    }
+}
