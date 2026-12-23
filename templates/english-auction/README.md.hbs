@@ -2,6 +2,20 @@
 
 English-auction contract template scaffold for iterative bids, minimum increments, and seller settlement flow.
 
+## Build, test and deploy
+
+```sh
+cargo test
+stellar contract build
+```
+
+The arguments after `--` are passed to the constructor; see `__constructor` in `src/lib.rs` for the full list.
+
+```sh
+stellar contract deploy --wasm target/wasm32v1-none/release/{{crate_name}}.wasm --source <identity> --network testnet \
+  -- --seller <ADDRESS> --asset_token <ADDRESS> --payment_token <ADDRESS> --asset_amount <AMOUNT> --reserve_price <AMOUNT> ...
+```
+
 ## Events
 
 - `fund` — published when the seller funds the auction. Data: asset amount.

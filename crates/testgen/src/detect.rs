@@ -329,6 +329,12 @@ pub fn map_type_to_default(ty: &str) -> String {
         "soroban_sdk::vec![&env]".to_string()
     } else if ty_clean.contains("Map") {
         "soroban_sdk::map![&env]".to_string()
+    } else if let Some(len) = ty_clean
+        .strip_prefix("BytesN<")
+        .or_else(|| ty_clean.strip_prefix("soroban_sdk::BytesN<"))
+        .and_then(|rest| rest.strip_suffix('>'))
+    {
+        format!("soroban_sdk::BytesN::from_array(&env, &[0_u8; {len}])")
     } else if ty_clean.ends_with("Bytes") {
         "soroban_sdk::Bytes::new(&env)".to_string()
     } else if ty_clean.ends_with("Val") {
@@ -474,6 +480,9 @@ pub fn find_methods(source: &str) -> (Vec<MethodInfo>, Option<Vec<(String, Strin
 
     let mut i = 0;
     let mut in_contract_impl = false;
+    // Every function of a trait impl is exported; an inherent impl only
+    // exports its `pub` ones.
+    let mut in_trait_impl = false;
     let mut brace_depth = 0;
 
     while i < tokens.len() {
@@ -484,6 +493,10 @@ pub fn find_methods(source: &str) -> (Vec<MethodInfo>, Option<Vec<(String, Strin
             && tokens[i + 3] == "]"
         {
             in_contract_impl = true;
+            in_trait_impl = tokens[i + 4..]
+                .iter()
+                .take_while(|token| *token != "{")
+                .any(|token| token == "for");
             i += 4;
             continue;
         }
@@ -499,7 +512,12 @@ pub fn find_methods(source: &str) -> (Vec<MethodInfo>, Option<Vec<(String, Strin
             }
         }
 
-        if in_contract_impl && brace_depth == 1 && tokens[i] == "fn" && i + 2 < tokens.len() {
+        if in_contract_impl
+            && brace_depth == 1
+            && tokens[i] == "fn"
+            && i + 2 < tokens.len()
+            && (in_trait_impl || i.checked_sub(1).is_some_and(|prev| tokens[prev] == "pub"))
+        {
             let name = tokens[i + 1].clone();
             if tokens[i + 2] == "(" {
                 let mut args = Vec::new();

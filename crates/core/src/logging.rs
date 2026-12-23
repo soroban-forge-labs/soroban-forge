@@ -166,10 +166,19 @@ pub fn init_with_color(verbose: u8, log_file: Option<&Path>, use_color: bool) ->
         })
         .transpose()?;
 
+    // The log file is kept for debugging, so it records at least `debug`
+    // whatever the console shows.
+    let file_level = max_level.max(log::LevelFilter::Debug);
+    let max_level = if file.is_some() {
+        file_level
+    } else {
+        max_level
+    };
+
     let logger = ForgeLogger {
         console,
         file,
-        file_level: max_level,
+        file_level,
     };
     if log::set_boxed_logger(Box::new(logger)).is_ok() {
         log::set_max_level(max_level);

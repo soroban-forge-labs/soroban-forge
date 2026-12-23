@@ -161,7 +161,7 @@ mod tests {
         );
         assert_eq!(
             project_unknown_keys(ctx.project_config_path.as_deref()).unwrap(),
-            vec![String::from("nmae")]
+            vec![String::from("project.nmae")]
         );
 
         let plugin = ConfigPlugin;

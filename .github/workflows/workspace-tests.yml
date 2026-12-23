@@ -1,14 +1,12 @@
-# Builds soroban-forge's own workspace crates and runs the testgen crate's
-# test suite. Distinct from scaffold-templates.yml / nightly-soroban-sdk.yml,
+# Builds soroban-forge's own workspace crates and runs their tests.
+# Distinct from scaffold-templates.yml / nightly-soroban-sdk.yml,
 # which exercise *generated* projects — this is the only workflow that would
 # catch a compile error or regression in the tool's own source (issue #343:
 # `main` had a syntax error in crates/core and 2 stale testgen assertions,
 # with nothing in CI to catch either).
 #
-# `cargo test --workspace` is intentionally not run here yet: soroban-forge-core's
-# own test suite currently fails to compile independently of this issue (a
-# `#[cfg(test)]`-only `soroban_forge_optimize` import with no matching
-# dev-dependency) — out of scope for #343, tracked separately.
+# `cargo test --workspace` covers every crate's unit tests and the root
+# package's integration tests in tests/.
 name: workspace-tests
 
 on:
@@ -25,7 +23,7 @@ concurrency:
 
 jobs:
   test:
-    name: build workspace, test testgen
+    name: build and test workspace
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -36,5 +34,8 @@ jobs:
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
       - name: cargo build --workspace
         run: cargo build --workspace
-      - name: cargo test -p soroban-forge-testgen
-        run: cargo test -p soroban-forge-testgen
+      # The root package's `tests/*.rs`, named so a failure there stands out.
+      - name: cargo test --tests (root package)
+        run: cargo test -p soroban-forge --tests --locked
+      - name: cargo test --workspace
+        run: cargo test --workspace --locked

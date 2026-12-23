@@ -92,8 +92,7 @@ jobs:
           sha256sum {{crate_name}}.wasm > {{crate_name}}.wasm.sha256
       # ci-init-step: release/build-and-release/install-cosign
       - name: Install cosign
-        # TODO(#807): pin to a commit SHA like the other actions in this file.
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac  # v3
       # ci-init-step: release/build-and-release/sign-release-artifacts
       - name: Sign release artifacts
         # Keyless signing: cosign exchanges this job's GitHub OIDC token for a

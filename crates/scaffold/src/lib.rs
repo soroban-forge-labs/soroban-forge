@@ -208,6 +208,24 @@ pub fn template_description(name: &str) -> Option<&'static str> {
         "vesting" => Some("token vesting with cliff + linear release schedule"),
         "wrapped-asset" => Some("mints a wrapper token on deposit and burns it on withdraw 1:1"),
         "yield-vault" => Some("ERC-4626-style yield vault with proportional shares and vault-favoured rounding"),
+        "attestation-registry" => Some("attestation registry scaffold with expiry and revocation"),
+        "bonding-curve" => Some("linear bonding-curve token sale with integer-safe buy and sell quotes"),
+        "english-auction" => Some("ascending-price auction where the highest bidder wins at the deadline"),
+        "fractional-nft" => Some("fractional NFT vault scaffold with buyout redemption"),
+        "governance-token" => Some("governance token scaffold with delegated checkpoints"),
+        "lending-pool" => Some("over-collateralised lending pool scaffold with oracle pricing"),
+        "milestone-escrow" => Some("milestone escrow scaffold with arbiter resolution"),
+        "multi-token" => Some("ERC1155-style contract managing many token ids in one instance"),
+        "name-registry" => Some("name registry scaffold with normalized names and expiry"),
+        "nft-rental" => Some("time-limited NFT rental scaffold"),
+        "order-book" => Some("price-time priority order book scaffold with bounded matching"),
+        "passkey-wallet" => Some("passkey smart wallet scaffold for WebAuthn authorization"),
+        "payroll" => Some("employer payroll scaffold with accruing salary claims"),
+        "quadratic-funding" => Some("quadratic funding round scaffold with matching pool allocation"),
+        "regulated-asset" => Some("regulated SEP-41 asset scaffold with freeze and clawback controls"),
+        "savings-circle" => Some("rotating savings circle scaffold with round defaults"),
+        "spending-limit-wallet" => Some("smart wallet scaffold with session spending limits"),
+        "twap-oracle" => Some("time-weighted average price oracle scaffold"),
         _ => None,
     }
 }
@@ -1579,30 +1597,52 @@ default = "MYT"
                 "allowlist-token",
                 "amm",
                 "atomic-swap",
+                "attestation-registry",
+                "bonding-curve",
+                "cross-contract",
                 "crowdfund",
                 "dutch-auction",
+                "english-auction",
                 "escrow",
                 "faucet",
                 "flash-loan",
+                "fractional-nft",
                 "governance",
+                "governance-token",
                 "hello-world",
+                "lending-pool",
                 "lottery",
                 "merkle-airdrop",
+                "milestone-escrow",
+                "multi-token",
                 "multisig",
+                "name-registry",
                 "nft",
                 "nft-marketplace",
+                "nft-rental",
                 "oracle-consumer",
+                "order-book",
+                "passkey-wallet",
+                "pausable",
                 "payment-splitter",
+                "payroll",
+                "prediction-market",
+                "quadratic-funding",
+                "regulated-asset",
+                "savings-circle",
                 "soulbound",
+                "spending-limit-wallet",
                 "staking",
+                "storage-migration",
                 "streaming",
                 "subscription",
                 "timelock",
                 "token",
+                "twap-oracle",
                 "upgradeable",
                 "vesting",
                 "wrapped-asset",
-                "yield-vault"
+                "yield-vault",
             ]
         );
     }
@@ -1636,33 +1676,6 @@ default = "MYT"
         let catalog = template_catalog();
         let names: Vec<&str> = catalog.iter().map(|t| t.name).collect();
         assert_eq!(names, available_templates());
-        assert_eq!(
-            names,
-            vec![
-                "access-control",
-                "amm",
-                "atomic-swap",
-                "crowdfund",
-                "escrow",
-                "faucet",
-                "flash-loan",
-                "governance",
-                "hello-world",
-                "lottery",
-                "multisig",
-                "nft",
-                "merkle-airdrop",
-                "multisig",
-                "nft",
-                "payment-splitter",
-                "staking",
-                "streaming",
-                "subscription",
-                "token",
-                "vesting",
-                "wrapped-asset"
-            ]
-        );
         for entry in &catalog {
             assert!(
                 !entry.description.is_empty(),
@@ -1818,7 +1831,10 @@ default = "MYT"
         generate("escrow", &dest, &project_vars("demo", "A", "2021"), false).unwrap();
 
         let gitignore = std::fs::read_to_string(dest.join(".gitignore")).unwrap();
-        assert_eq!(gitignore, "target/\n");
+        assert_eq!(
+            gitignore.trim_end(),
+            include_str!("../../../templates/_partials/.gitignore").trim_end()
+        );
 
         let toolchain = std::fs::read_to_string(dest.join("rust-toolchain.toml")).unwrap();
         assert!(toolchain.contains("channel = \"1.93\""));
@@ -1827,14 +1843,13 @@ default = "MYT"
 
     #[test]
     fn compose_partials_respects_a_templates_own_gitignore() {
-        // nft ships its own `.gitignore` (no trailing slash) — it must win
-        // over the shared partial's `target/`.
+        // nft ships its own `.gitignore` — it must win over the shared partial.
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("demo");
         generate("nft", &dest, &project_vars("demo", "A", "2021"), false).unwrap();
 
         let gitignore = std::fs::read_to_string(dest.join(".gitignore")).unwrap();
-        assert_eq!(gitignore, "target\n");
+        assert_eq!(gitignore, include_str!("../../../templates/nft/.gitignore"));
     }
 
     #[test]
@@ -1918,8 +1933,15 @@ default = "MYT"
                 contents.contains("stellar contract deploy"),
                 "template {template} deploy step"
             );
+            // A multi-contract workspace names each wasm after its member crate,
+            // not after the project.
+            let wasm = if template == "cross-contract" {
+                "receiver.wasm"
+            } else {
+                "my_contract.wasm"
+            };
             assert!(
-                contents.contains("my_contract.wasm"),
+                contents.contains(wasm),
                 "template {template} crate name substitution"
             );
         }
@@ -2353,14 +2375,13 @@ default = "MYT"
     #[test]
     fn bundled_templates_without_a_manifest_report_none() {
         for template in available_templates() {
-            if ["crowdfund", "hello-world", "token"].contains(&template) {
-                continue;
-            }
+            let ships_manifest = TEMPLATES
+                .get_file(format!("{template}/{}", manifest::MANIFEST_FILE))
+                .is_some();
             assert_eq!(
-                bundled_manifest(template).unwrap(),
-                None,
-                "template `{template}` unexpectedly ships a {}",
-                manifest::MANIFEST_FILE
+                bundled_manifest(template).unwrap().is_some(),
+                ships_manifest,
+                "template `{template}`"
             );
         }
     }

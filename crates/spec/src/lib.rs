@@ -93,9 +93,9 @@ impl SpecCounts {
 struct CacheEntry {
     /// Absolute path of the wasm that was read.
     wasm: PathBuf,
-    /// Seconds since UNIX_EPOCH of the wasm file's last modification time when
+    /// Nanoseconds since UNIX_EPOCH of the wasm file's last modification time when
     /// this entry was written. Used to invalidate stale cache hits.
-    mtime_secs: u64,
+    mtime_nanos: u64,
     /// The CLI output format this entry corresponds to.
     format: String,
     /// The cached interface text (Rust listing, JSON array, or Markdown).
@@ -120,10 +120,10 @@ fn cache_path(wasm: &Path, format: SpecFormat) -> Option<PathBuf> {
     Some(dir.join(format!("{key}.json")))
 }
 
-/// Return the wasm's mtime as seconds-since-epoch, or `None` if unavailable.
-fn wasm_mtime_secs(wasm: &Path) -> Option<u64> {
+/// Return the wasm's mtime as nanoseconds-since-epoch, or `None` if unavailable.
+fn wasm_mtime_nanos(wasm: &Path) -> Option<u64> {
     use std::time::UNIX_EPOCH;
-    wasm.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs())
+    wasm.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_nanos() as u64)
 }
 
 /// Try to return a previously-cached interface string for `wasm`/`format`.
@@ -140,12 +140,12 @@ pub fn cache_lookup(wasm: &Path, format: SpecFormat) -> Option<String> {
     if entry.format != format.cli_output() {
         return None;
     }
-    let current_mtime = wasm_mtime_secs(wasm)?;
-    if entry.mtime_secs != current_mtime {
+    let current_mtime = wasm_mtime_nanos(wasm)?;
+    if entry.mtime_nanos != current_mtime {
         log::debug!(
             "cache stale for {} (stored mtime={}, current={})",
             wasm.display(),
-            entry.mtime_secs,
+            entry.mtime_nanos,
             current_mtime
         );
         return None;
@@ -158,10 +158,10 @@ pub fn cache_lookup(wasm: &Path, format: SpecFormat) -> Option<String> {
 /// ignored (the cache is advisory only — a write error must not fail the command).
 pub fn cache_store(wasm: &Path, format: SpecFormat, interface: &str) {
     let Some(path) = cache_path(wasm, format) else { return };
-    let Some(mtime_secs) = wasm_mtime_secs(wasm) else { return };
+    let Some(mtime_nanos) = wasm_mtime_nanos(wasm) else { return };
     let entry = CacheEntry {
         wasm: wasm.to_path_buf(),
-        mtime_secs,
+        mtime_nanos,
         format: format.cli_output().to_string(),
         interface: interface.to_string(),
     };

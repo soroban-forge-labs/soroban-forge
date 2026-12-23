@@ -1,4 +1,6 @@
-# Storage Migration Example
+# {{project_name}}
+
+Storage migration example.
 
 Demonstrates safe storage layout migration from v1 to v2 using a version-marker pattern.
 
@@ -272,6 +274,17 @@ The walkthrough below assumes a v1 contract deployed with an admin:
 
 Only the admin can upgrade. `upgrade` requires the admin's auth, so an
 unauthorized caller fails before any code is replaced.
+
+## Building and Deploying
+
+```sh
+stellar contract build
+```
+
+```sh
+stellar contract deploy --wasm target/wasm32v1-none/release/{{crate_name}}.wasm --source <identity> --network testnet \
+  -- --admin <ADDRESS> --initial_counter 0 --name demo
+```
 
 ## Deployment Strategy
 
