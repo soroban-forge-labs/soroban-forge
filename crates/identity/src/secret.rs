@@ -172,21 +172,22 @@ impl SecretStore for KeychainStoreDisabled {
 #[cfg(feature = "keychain")]
 impl SecretStore for KeychainStore {
     fn get(&self, name: &str) -> Result<String> {
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, name).map_err(keychain_error(name, "open"))?;
-        entry
-            .get_password()
-            .map_err(keychain_error(name, "read"))
+        let entry =
+            keyring::Entry::new(KEYCHAIN_SERVICE, name).map_err(keychain_error(name, "open"))?;
+        entry.get_password().map_err(keychain_error(name, "read"))
     }
 
     fn set(&self, name: &str, secret: &str) -> Result<()> {
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, name).map_err(keychain_error(name, "open"))?;
+        let entry =
+            keyring::Entry::new(KEYCHAIN_SERVICE, name).map_err(keychain_error(name, "open"))?;
         entry
             .set_password(secret)
             .map_err(keychain_error(name, "write"))
     }
 
     fn delete(&self, name: &str) -> Result<()> {
-        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, name).map_err(keychain_error(name, "open"))?;
+        let entry =
+            keyring::Entry::new(KEYCHAIN_SERVICE, name).map_err(keychain_error(name, "open"))?;
         match entry.delete_credential() {
             Ok(()) => Ok(()),
             // A missing entry is not a failure — the caller asked for it gone.
@@ -258,7 +259,9 @@ impl SecretStore for MemoryStore {
             .expect("memory store poisoned")
             .get(name)
             .cloned()
-            .ok_or_else(|| ForgeError::InvalidArgument(format!("no secret stored for identity `{name}`")))
+            .ok_or_else(|| {
+                ForgeError::InvalidArgument(format!("no secret stored for identity `{name}`"))
+            })
     }
 
     fn set(&self, name: &str, secret: &str) -> Result<()> {
@@ -286,8 +289,14 @@ mod tests {
     fn backend_parse_accepts_the_two_documented_values_case_insensitively() {
         assert_eq!(SecretBackend::parse(None).unwrap(), SecretBackend::File);
         assert_eq!(SecretBackend::parse(Some("")).unwrap(), SecretBackend::File);
-        assert_eq!(SecretBackend::parse(Some("file")).unwrap(), SecretBackend::File);
-        assert_eq!(SecretBackend::parse(Some("FILE")).unwrap(), SecretBackend::File);
+        assert_eq!(
+            SecretBackend::parse(Some("file")).unwrap(),
+            SecretBackend::File
+        );
+        assert_eq!(
+            SecretBackend::parse(Some("FILE")).unwrap(),
+            SecretBackend::File
+        );
         assert_eq!(
             SecretBackend::parse(Some("keychain")).unwrap(),
             SecretBackend::Keychain
@@ -309,7 +318,10 @@ mod tests {
     #[test]
     fn backend_as_str_round_trips_through_parse() {
         for backend in [SecretBackend::File, SecretBackend::Keychain] {
-            assert_eq!(SecretBackend::parse(Some(backend.as_str())).unwrap(), backend);
+            assert_eq!(
+                SecretBackend::parse(Some(backend.as_str())).unwrap(),
+                backend
+            );
         }
     }
 

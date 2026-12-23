@@ -195,7 +195,9 @@ impl FlashLoanPool {
         let new_total = total_shares
             .checked_add(shares)
             .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
-        env.storage().instance().set(&DataKey::TotalShares, &new_total);
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalShares, &new_total);
 
         let existing = Self::read_shares(&env, &from);
         let new_shares = existing

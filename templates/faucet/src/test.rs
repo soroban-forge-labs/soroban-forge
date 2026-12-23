@@ -285,7 +285,11 @@ fn instance_storage_outlives_the_default_ttl() {
     contract.set_params(&50, &60);
 
     let ttl = env.as_contract(&contract.address, || env.storage().instance().get_ttl());
-    assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+    assert!(
+        ttl >= INSTANCE_TTL_THRESHOLD,
+        "instance TTL was not extended: {}",
+        ttl
+    );
 }
 
 /// Assert that the contract's only event from the last call has these topics
@@ -337,7 +341,10 @@ fn fund_claim_withdraw_and_set_params_publish_events() {
     contract.set_params(&50, &60);
     let params: Map<Symbol, Val> = map![
         &env,
-        (Symbol::new(&env, "amount_per_claim"), 50_i128.into_val(&env)),
+        (
+            Symbol::new(&env, "amount_per_claim"),
+            50_i128.into_val(&env)
+        ),
         (Symbol::new(&env, "cooldown_seconds"), 60_u64.into_val(&env))
     ];
     assert_own_event(

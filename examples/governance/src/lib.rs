@@ -50,7 +50,6 @@ pub enum Error {
     Overflow = 16,
 }
 
-
 /// Votes counted for each eligible voter.
 pub const VOTE_WEIGHT: i128 = 1;
 

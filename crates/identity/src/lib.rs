@@ -26,11 +26,11 @@ use clap::{Arg, ArgMatches, Command};
 use serde::{Deserialize, Serialize};
 use soroban_forge_core::{ForgeContext, ForgeError, ForgePlugin, Result};
 
-pub use secret::{FileStore, MemoryStore, SecretBackend, SecretStore};
 #[cfg(feature = "keychain")]
 pub use secret::KeychainStore;
 #[cfg(not(feature = "keychain"))]
 pub use secret::KeychainStoreDisabled as KeychainStore;
+pub use secret::{FileStore, MemoryStore, SecretBackend, SecretStore};
 
 /// A stored test identity.
 ///
@@ -62,9 +62,7 @@ pub fn store_path() -> Result<PathBuf> {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(dirs::config_dir)
-        .ok_or_else(|| {
-            ForgeError::Other("could not determine user config directory".into())
-        })?;
+        .ok_or_else(|| ForgeError::Other("could not determine user config directory".into()))?;
     Ok(config_dir.join("soroban-forge").join("identities.json"))
 }
 
@@ -142,11 +140,7 @@ pub fn secret_store(backend: SecretBackend) -> Box<dyn SecretStore> {
 /// In file mode the secret lives on [`Identity::secret_key`]; in keychain
 /// mode it lives in the OS keychain. Callers should prefer this over reading
 /// `secret_key` directly.
-pub fn resolve_secret(
-    name: &str,
-    store: &IdentityStore,
-    backend: SecretBackend,
-) -> Result<String> {
+pub fn resolve_secret(name: &str, store: &IdentityStore, backend: SecretBackend) -> Result<String> {
     match backend {
         SecretBackend::File => store
             .identities
@@ -288,8 +282,7 @@ pub fn write_identity_to_forge_toml(cwd: &std::path::Path, name: &str) -> Result
     };
 
     let updated = patch_forge_toml_identity(&existing, name);
-    std::fs::write(&path, updated)
-        .map_err(ForgeError::io(format!("writing {}", path.display())))
+    std::fs::write(&path, updated).map_err(ForgeError::io(format!("writing {}", path.display())))
 }
 
 /// Patch (or append) the `[identity]` section in raw `forge.toml` text.
@@ -356,9 +349,8 @@ pub fn derive_keypair_from_mnemonic(mnemonic: &str, index: u32) -> Result<(Strin
         ));
     }
 
-    let phrase = Mnemonic::parse(mnemonic.trim()).map_err(|_| {
-        ForgeError::InvalidArgument("invalid BIP-39 mnemonic phrase".into())
-    })?;
+    let phrase = Mnemonic::parse(mnemonic.trim())
+        .map_err(|_| ForgeError::InvalidArgument("invalid BIP-39 mnemonic phrase".into()))?;
     let seed = phrase.to_seed("");
 
     type HmacSha512 = Hmac<Sha512>;
@@ -399,7 +391,8 @@ pub fn public_key_from_secret(secret: &str) -> Result<String> {
 
     let seed = PrivateKey::from_string(secret.trim()).map_err(|_| {
         ForgeError::InvalidArgument(
-            "not a valid Stellar secret key: expected a 56-character strkey starting with `S`".into(),
+            "not a valid Stellar secret key: expected a 56-character strkey starting with `S`"
+                .into(),
         )
     })?;
     let signing_key = SigningKey::from_bytes(&seed.0);
@@ -652,7 +645,10 @@ fn fetch_native_balance(
     horizon_url: &str,
     timeout: Option<Duration>,
 ) -> Result<String> {
-    let url = format!("{}/accounts/{public_key}", horizon_url.trim_end_matches('/'));
+    let url = format!(
+        "{}/accounts/{public_key}",
+        horizon_url.trim_end_matches('/')
+    );
     let response = http_get(&url, timeout).map_err(|error| match error {
         ureq::Error::Status(404, _) => ForgeError::InvalidArgument(format!(
             "identity account `{public_key}` does not exist on the selected network"
@@ -721,7 +717,11 @@ pub fn format_list(store: &IdentityStore) -> String {
 /// 5. Save the store.
 ///
 /// Returns the list of migrated identity names.
-pub fn migrate_store(path: &PathBuf, from: SecretBackend, to: SecretBackend) -> Result<Vec<String>> {
+pub fn migrate_store(
+    path: &PathBuf,
+    from: SecretBackend,
+    to: SecretBackend,
+) -> Result<Vec<String>> {
     if from == to {
         return Ok(Vec::new());
     }
@@ -945,11 +945,13 @@ impl ForgePlugin for IdentityPlugin {
                 let name = sub.get_one::<String>("name").unwrap();
                 let force = sub.get_flag("force");
                 let show_secret = sub.get_flag("show-secret");
-                let mnemonic = sub
-                    .get_one::<String>("from-mnemonic")
-                    .map(|m| (m.as_str(), sub.get_one::<u32>("index").copied().unwrap_or(0)));
-                let identity =
-                    generate_identity_into(&path, name, force, backend, mnemonic)?;
+                let mnemonic = sub.get_one::<String>("from-mnemonic").map(|m| {
+                    (
+                        m.as_str(),
+                        sub.get_one::<u32>("index").copied().unwrap_or(0),
+                    )
+                });
+                let identity = generate_identity_into(&path, name, force, backend, mnemonic)?;
 
                 let revealed = if show_secret {
                     Some(resolve_secret(name, &load_store(&path)?, backend)?)
@@ -1014,9 +1016,10 @@ impl ForgePlugin for IdentityPlugin {
                 let name = sub.get_one::<String>("name").unwrap();
                 let reveal_secret = sub.get_flag("reveal-secret");
                 let store = load_store(&path)?;
-                let identity = store.identities.get(name.as_str()).ok_or_else(|| {
-                    identity_not_found(name)
-                })?;
+                let identity = store
+                    .identities
+                    .get(name.as_str())
+                    .ok_or_else(|| identity_not_found(name))?;
 
                 let secret = if reveal_secret {
                     Some(resolve_secret(name, &store, backend)?)
@@ -1027,7 +1030,8 @@ impl ForgePlugin for IdentityPlugin {
                 if ctx.json {
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(&show_json(name, identity, secret.as_deref())).unwrap()
+                        serde_json::to_string_pretty(&show_json(name, identity, secret.as_deref()))
+                            .unwrap()
                     );
                 } else if !ctx.quiet || reveal_secret {
                     print!("{}", format_show(name, identity, secret.as_deref()));
@@ -1073,7 +1077,8 @@ impl ForgePlugin for IdentityPlugin {
                 } else if !ctx.quiet {
                     if show_secret && !store.identities.is_empty() {
                         println!("stored identities:\n");
-                        let name_width = store.identities.keys().map(|k| k.len()).max().unwrap_or(0);
+                        let name_width =
+                            store.identities.keys().map(|k| k.len()).max().unwrap_or(0);
                         for (name, id) in &store.identities {
                             let secret = resolve_secret(name, &store, backend)?;
                             let funded_suffix = if id.funded_on.is_empty() {
@@ -1153,16 +1158,18 @@ impl ForgePlugin for IdentityPlugin {
                 if let Some(passphrase) = effective_passphrase {
                     if passphrase.contains("Public Global Stellar Network") {
                         return Err(ForgeError::InvalidArgument(
-                            "friendbot funding is only available on testnet/futurenet, not mainnet".into(),
+                            "friendbot funding is only available on testnet/futurenet, not mainnet"
+                                .into(),
                         ));
                     }
                 }
 
                 let store = load_store(&path)?;
                 let pubkey = {
-                    let id = store.identities.get(name.as_str()).ok_or_else(|| {
-                        identity_not_found(name)
-                    })?;
+                    let id = store
+                        .identities
+                        .get(name.as_str())
+                        .ok_or_else(|| identity_not_found(name))?;
                     id.public_key.clone()
                 };
 
@@ -1254,14 +1261,12 @@ impl ForgePlugin for IdentityPlugin {
                 })?;
 
                 let store = load_store(&path)?;
-                let identity = store.identities.get(name.as_str()).ok_or_else(|| {
-                    identity_not_found(name)
-                })?;
-                let balance = fetch_native_balance(
-                    &identity.public_key,
-                    horizon_url,
-                    ctx.timeout(),
-                )?;
+                let identity = store
+                    .identities
+                    .get(name.as_str())
+                    .ok_or_else(|| identity_not_found(name))?;
+                let balance =
+                    fetch_native_balance(&identity.public_key, horizon_url, ctx.timeout())?;
 
                 if ctx.json {
                     let report = serde_json::json!({

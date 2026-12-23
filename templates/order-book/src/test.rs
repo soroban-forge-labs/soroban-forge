@@ -81,7 +81,10 @@ fn swap_preserves_constant_product_invariant() {
     let k_after = ra1 * rb1;
 
     // The core acceptance check: x*y=k holds and grows by the fee.
-    assert!(k_after >= k_before, "invariant violated: {k_after} < {k_before}");
+    assert!(
+        k_after >= k_before,
+        "invariant violated: {k_after} < {k_before}"
+    );
     // Trader received exactly the requested output and paid the input in.
     assert_eq!(token_b.client.balance(&trader), 100);
     assert_eq!(rb1, rb0 - 100);
@@ -123,7 +126,10 @@ fn swap_then_withdraw_returns_fees_to_provider() {
     // As the sole provider, Alice withdraws everything; her token A balance
     // now exceeds the original 1000 because the swap fed fees into reserve A.
     let (out_a, out_b) = pool.withdraw(&alice, &minted, &1, &1);
-    assert!(out_a > 1_000, "provider should reclaim more A than deposited");
+    assert!(
+        out_a > 1_000,
+        "provider should reclaim more A than deposited"
+    );
     assert!(out_b < 1_000, "B reserve was drawn down by the swap");
 }
 
@@ -223,7 +229,10 @@ fn get_amount_out_quote_matches_actual_swap() {
     let actual_in = pool.swap(&trader, &false, &quoted_out, &1_000);
 
     // Rounding means buying `quoted_out` never costs more than the 200 quoted.
-    assert!(actual_in <= 200, "buying the quoted output should not cost more than the quoted input");
+    assert!(
+        actual_in <= 200,
+        "buying the quoted output should not cost more than the quoted input"
+    );
     assert_eq!(token_b.client.balance(&trader), quoted_out);
 }
 
@@ -250,4 +259,3 @@ fn get_amount_out_with_zero_input_panics() {
 
     pool.get_amount_out(&false, &0);
 }
-

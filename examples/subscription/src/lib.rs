@@ -19,7 +19,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, token, Address, Env,
+    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, token,
+    Address, Env,
 };
 
 #[contracterror]
@@ -158,8 +159,8 @@ impl SubscriptionContract {
     pub fn charge(env: Env, subscriber: Address) -> i128 {
         Self::merchant(env.clone()).require_auth();
 
-        let mut sub =
-            Self::subscription_of(&env, &subscriber).unwrap_or_else(|| panic_with_error!(&env, Error::NotSubscribed));
+        let mut sub = Self::subscription_of(&env, &subscriber)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NotSubscribed));
         if !sub.active {
             panic_with_error!(&env, Error::SubscriptionIsNotActive);
         }
@@ -192,8 +193,8 @@ impl SubscriptionContract {
     pub fn cancel(env: Env, subscriber: Address) {
         subscriber.require_auth();
 
-        let mut sub =
-            Self::subscription_of(&env, &subscriber).unwrap_or_else(|| panic_with_error!(&env, Error::NotSubscribed));
+        let mut sub = Self::subscription_of(&env, &subscriber)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NotSubscribed));
         if !sub.active {
             panic_with_error!(&env, Error::SubscriptionIsNotActive);
         }
@@ -216,7 +217,8 @@ impl SubscriptionContract {
 
     /// `subscriber`'s state. Panics when they never subscribed.
     pub fn subscription(env: Env, subscriber: Address) -> Subscription {
-        Self::subscription_of(&env, &subscriber).unwrap_or_else(|| panic_with_error!(&env, Error::NotSubscribed))
+        Self::subscription_of(&env, &subscriber)
+            .unwrap_or_else(|| panic_with_error!(&env, Error::NotSubscribed))
     }
 
     /// Whether a charge would succeed right now.

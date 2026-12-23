@@ -120,7 +120,7 @@ fn main() {
 
     if let Err(err) = soroban_forge_core::run(plugins) {
         eprintln!("error: {err}"); // logged
-        // Print any pending update hint before exiting with an error.
+                                   // Print any pending update hint before exiting with an error.
         soroban_forge_update_check::wait_and_print(update_handle);
         std::process::exit(err.exit_code().into());
     }
@@ -164,9 +164,8 @@ fn generate_man_pages(cmd: &clap::Command, out_dir: &std::path::Path) {
     let filename = format!("{name}.1");
     let path = out_dir.join(&filename);
 
-    let render_res = std::fs::File::create(&path).and_then(|mut f| {
-        clap_mangen::Man::new(cmd.clone()).render(&mut f)
-    });
+    let render_res = std::fs::File::create(&path)
+        .and_then(|mut f| clap_mangen::Man::new(cmd.clone()).render(&mut f));
     match render_res {
         Ok(()) => println!("wrote {}", path.display()),
         Err(e) => eprintln!("warning: could not write {}: {e}", path.display()),
@@ -175,7 +174,8 @@ fn generate_man_pages(cmd: &clap::Command, out_dir: &std::path::Path) {
     for sub in cmd.get_subcommands() {
         // Rename subcommand to include the parent name so the man file is
         // `soroban-forge-new.1` rather than `new.1`.
-        let sub_name: &'static str = Box::leak(format!("{name}-{}", sub.get_name()).into_boxed_str());
+        let sub_name: &'static str =
+            Box::leak(format!("{name}-{}", sub.get_name()).into_boxed_str());
         let renamed = sub.clone().name(sub_name);
         generate_man_pages(&renamed, out_dir);
     }

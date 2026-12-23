@@ -1,6 +1,6 @@
 use super::*;
-use soroban_sdk::testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::testutils::Events as _;
+use soroban_sdk::testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::{
     symbol_short, token::StellarAssetClient, token::TokenClient, vec, Address, Env, IntoVal,
     InvokeError, Val, Vec,
@@ -13,12 +13,18 @@ use soroban_sdk::{
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -31,7 +37,6 @@ fn all_events(
     }
     out
 }
-
 
 const FEE_BPS: u32 = 30; // 0.30%
 /// A high fee so accrual survives the integer rounding in share accounting.

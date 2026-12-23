@@ -71,7 +71,6 @@ pub enum Error {
     InvalidFeeBps = 16,
 }
 
-
 /// Emitted when the current admin proposes a new admin.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -342,8 +341,7 @@ impl LotteryContract {
 
         env.storage().instance().set(&revealed_key, &nonce);
 
-        env.events()
-            .publish((symbol_short!("reveal"), entrant), ());
+        env.events().publish((symbol_short!("reveal"), entrant), ());
     }
 
     /// Draw the winner from the entrants who successfully revealed.
@@ -360,7 +358,7 @@ impl LotteryContract {
         env.storage()
             .instance()
             .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL);
-        
+
         let now = env.ledger().timestamp();
         let reveal_deadline: u64 = env
             .storage()

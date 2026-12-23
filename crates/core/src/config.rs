@@ -142,10 +142,7 @@ impl ForgeConfig {
             .or(user.scaffold.default_template);
         effective.network.name = project.network.name.or(user.network.name);
         effective.network.rpc_url = project.network.rpc_url.or(user.network.rpc_url);
-        effective.network.passphrase = project
-            .network
-            .passphrase
-            .or(user.network.passphrase);
+        effective.network.passphrase = project.network.passphrase.or(user.network.passphrase);
         effective.identity.default = project.identity.default.or(user.identity.default);
         effective.identity.backend = project.identity.backend.or(user.identity.backend);
         Some(effective)
@@ -321,24 +318,20 @@ max_size = 65536
 
     #[test]
     fn identity_backend_parses_from_config() {
-        let config: ForgeConfig =
-            toml::from_str("[identity]\nbackend = \"keychain\"\n").unwrap();
+        let config: ForgeConfig = toml::from_str("[identity]\nbackend = \"keychain\"\n").unwrap();
         assert_eq!(config.identity.backend.as_deref(), Some("keychain"));
     }
 
     #[test]
     fn identity_backend_merges_with_user_config() {
-        let user: ForgeConfig =
-            toml::from_str("[identity]\nbackend = \"keychain\"\n").unwrap();
+        let user: ForgeConfig = toml::from_str("[identity]\nbackend = \"keychain\"\n").unwrap();
         let project: ForgeConfig = toml::from_str("").unwrap();
         let effective = ForgeConfig::load_effective(Some(project), Some(user)).unwrap();
         assert_eq!(effective.identity.backend.as_deref(), Some("keychain"));
 
         // Project wins over user when both set it.
-        let user: ForgeConfig =
-            toml::from_str("[identity]\nbackend = \"keychain\"\n").unwrap();
-        let project: ForgeConfig =
-            toml::from_str("[identity]\nbackend = \"file\"\n").unwrap();
+        let user: ForgeConfig = toml::from_str("[identity]\nbackend = \"keychain\"\n").unwrap();
+        let project: ForgeConfig = toml::from_str("[identity]\nbackend = \"file\"\n").unwrap();
         let effective = ForgeConfig::load_effective(Some(project), Some(user)).unwrap();
         assert_eq!(effective.identity.backend.as_deref(), Some("file"));
     }
@@ -356,9 +349,7 @@ pub fn unknown_keys(raw: &str) -> std::result::Result<Vec<String>, toml::de::Err
     for (key, value) in &table {
         match key.as_str() {
             "project" => collect_strays(value, &["name", "authors"], "project", &mut strays),
-            "scaffold" => {
-                collect_strays(value, &["default_template"], "scaffold", &mut strays)
-            }
+            "scaffold" => collect_strays(value, &["default_template"], "scaffold", &mut strays),
             "network" => collect_strays(
                 value,
                 &["name", "rpc_url", "passphrase"],
@@ -369,7 +360,13 @@ pub fn unknown_keys(raw: &str) -> std::result::Result<Vec<String>, toml::de::Err
             "defaults" => {
                 collect_strays(
                     value,
-                    &["timeout_secs", "max_size", "ci-init", "ci_init", "update_check"],
+                    &[
+                        "timeout_secs",
+                        "max_size",
+                        "ci-init",
+                        "ci_init",
+                        "update_check",
+                    ],
                     "defaults",
                     &mut strays,
                 );
@@ -506,8 +503,7 @@ mod resolved_tests {
 
     #[test]
     fn partial_config_merges_with_defaults() {
-        let config: ForgeConfig =
-            toml::from_str("[project]\nname = \"demo\"\n").unwrap();
+        let config: ForgeConfig = toml::from_str("[project]\nname = \"demo\"\n").unwrap();
         let report = resolved_report(&Some(config));
         assert!(report.contains("name = \"demo\""));
         assert!(report.contains("authors = []"));
@@ -536,10 +532,9 @@ mod resolved_tests {
 
     #[test]
     fn detects_unknown_nested_keys() {
-        let strays = unknown_keys(
-            "[project]\nnmae = \"demo\"\n[scaffold]\ndefault_templte = \"token\"\n",
-        )
-        .unwrap();
+        let strays =
+            unknown_keys("[project]\nnmae = \"demo\"\n[scaffold]\ndefault_templte = \"token\"\n")
+                .unwrap();
         assert_eq!(strays, vec!["project.nmae", "scaffold.default_templte"]);
     }
 
@@ -561,7 +556,10 @@ mod resolved_tests {
             Some("https://project.example")
         );
         assert_eq!(effective.identity.default.as_deref(), Some("bob"));
-        assert_eq!(effective.scaffold.default_template.as_deref(), Some("token"));
+        assert_eq!(
+            effective.scaffold.default_template.as_deref(),
+            Some("token")
+        );
         assert!(effective.project.authors.is_empty());
     }
 
@@ -609,7 +607,8 @@ mod resolved_tests {
 
     #[test]
     fn identity_backend_unknown_key_is_flagged() {
-        let strays = unknown_keys("[identity]\ndefault = \"alice\"\nbakend = \"keychain\"\n").unwrap();
+        let strays =
+            unknown_keys("[identity]\ndefault = \"alice\"\nbakend = \"keychain\"\n").unwrap();
         assert_eq!(strays, vec!["identity.bakend"]);
     }
 }

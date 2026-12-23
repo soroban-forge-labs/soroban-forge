@@ -77,9 +77,7 @@ pub fn store_path() -> Result<PathBuf> {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(dirs::config_dir)
-        .ok_or_else(|| {
-            ForgeError::Other("could not determine user config directory".into())
-        })?;
+        .ok_or_else(|| ForgeError::Other("could not determine user config directory".into()))?;
     Ok(config_dir.join("soroban-forge").join("networks.json"))
 }
 
@@ -154,10 +152,7 @@ fn add_network_to_store(
     }
 
     let preset = well_known(name);
-    if existing.is_none()
-        && preset.is_some()
-        && rpc_url.is_some() != passphrase.is_some()
-    {
+    if existing.is_none() && preset.is_some() && rpc_url.is_some() != passphrase.is_some() {
         return Err(ForgeError::InvalidArgument(format!(
             "`{name}` is a built-in network; a partial override would pair a custom value with a preset value. Pass both --rpc-url and --passphrase to override it safely"
         )));
@@ -171,8 +166,7 @@ fn add_network_to_store(
         },
         (rpc_url, passphrase, Some(fallback)) => Network {
             rpc_url: rpc_url.unwrap_or_else(|| fallback.rpc_url.clone()),
-            network_passphrase: passphrase
-                .unwrap_or_else(|| fallback.network_passphrase.clone()),
+            network_passphrase: passphrase.unwrap_or_else(|| fallback.network_passphrase.clone()),
         },
         _ => {
             return Err(ForgeError::InvalidArgument(format!(
@@ -192,9 +186,7 @@ fn export_networks(store: &NetworkStore, name: Option<&str>) -> Result<NetworkSt
     let (networks, default) = match name {
         Some(name) => {
             let network = store.networks.get(name).cloned().ok_or_else(|| {
-                ForgeError::InvalidArgument(format!(
-                    "network `{name}` not found in the store"
-                ))
+                ForgeError::InvalidArgument(format!("network `{name}` not found in the store"))
             })?;
             let mut networks = BTreeMap::new();
             networks.insert(name.to_string(), network);
@@ -215,11 +207,7 @@ fn read_network_export(path: &PathBuf) -> Result<NetworkStore> {
     })
 }
 
-fn merge_networks(
-    store: &mut NetworkStore,
-    imported: NetworkStore,
-    force: bool,
-) -> Result<usize> {
+fn merge_networks(store: &mut NetworkStore, imported: NetworkStore, force: bool) -> Result<usize> {
     if !force {
         if let Some(name) = imported
             .networks
@@ -285,8 +273,7 @@ pub fn write_network_to_forge_toml(cwd: &std::path::Path, name: &str) -> Result<
     };
 
     let updated = patch_forge_toml_network(&existing, name);
-    std::fs::write(&path, updated)
-        .map_err(ForgeError::io(format!("writing {}", path.display())))
+    std::fs::write(&path, updated).map_err(ForgeError::io(format!("writing {}", path.display())))
 }
 
 /// Patch (or append) the `[network]` section in raw `forge.toml` text.
@@ -474,7 +461,9 @@ pub fn endpoint_host_port(url: &str) -> std::result::Result<(String, u16), Strin
     };
 
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let authority = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
 
     let (host, port) = if let Some(after_bracket) = authority.strip_prefix('[') {
         let (host, tail) = after_bracket
@@ -492,7 +481,9 @@ pub fn endpoint_host_port(url: &str) -> std::result::Result<(String, u16), Strin
         return Err(format!("`{url}` has no host"));
     }
     let port = match port {
-        Some(p) => p.parse::<u16>().map_err(|_| format!("`{url}` has an invalid port `{p}`"))?,
+        Some(p) => p
+            .parse::<u16>()
+            .map_err(|_| format!("`{url}` has an invalid port `{p}`"))?,
         None => default_port,
     };
     Ok((host.to_string(), port))
@@ -734,7 +725,9 @@ pub fn passphrase_mismatch_warning(
         "warning: `{name}` endpoint {rpc_url} reported passphrase mismatch (expected \"{expected}\", got \"{actual}\")\n"
     );
     out.push_str("  the network was saved, but deploy/invoke/verify against it will fail\n");
-    out.push_str("  hint: verify --passphrase or --rpc-url, or re-probe with `network list --check`");
+    out.push_str(
+        "  hint: verify --passphrase or --rpc-url, or re-probe with `network list --check`",
+    );
     out
 }
 
@@ -990,10 +983,7 @@ impl ForgePlugin for NetworkPlugin {
                 save_store(&output, &exported)?;
 
                 if ctx.json {
-                    println!(
-                        "{}",
-                        serde_json::json!({"file": output, "networks": count})
-                    );
+                    println!("{}", serde_json::json!({"file": output, "networks": count}));
                 } else if !ctx.quiet {
                     println!("exported {count} network(s) to {}", output.display());
                 }
@@ -1004,15 +994,10 @@ impl ForgePlugin for NetworkPlugin {
                 let input = PathBuf::from(sub.get_one::<String>("file").unwrap());
                 let force = sub.get_flag("force");
                 let imported = read_network_export(&input)?;
-                let count = update_store(&path, |store| {
-                    merge_networks(store, imported, force)
-                })?;
+                let count = update_store(&path, |store| merge_networks(store, imported, force))?;
 
                 if ctx.json {
-                    println!(
-                        "{}",
-                        serde_json::json!({"file": input, "networks": count})
-                    );
+                    println!("{}", serde_json::json!({"file": input, "networks": count}));
                 } else if !ctx.quiet {
                     println!("imported {count} network(s) from {}", input.display());
                 }
@@ -1359,15 +1344,9 @@ mod tests {
         ] {
             let mut store = NetworkStore::default();
 
-            let err = add_network_to_store(
-                &mut store,
-                "testnet",
-                rpc_url,
-                passphrase,
-                true,
-            )
-            .unwrap_err()
-            .to_string();
+            let err = add_network_to_store(&mut store, "testnet", rpc_url, passphrase, true)
+                .unwrap_err()
+                .to_string();
 
             assert!(err.contains("partial override"), "{err}");
             assert!(err.contains("--rpc-url and --passphrase"), "{err}");
@@ -1388,14 +1367,23 @@ mod tests {
     #[test]
     fn well_known_covers_testnet_futurenet_mainnet_localnet() {
         let testnet = well_known("testnet").expect("testnet should be a built-in");
-        assert_eq!(testnet.network_passphrase, "Test SDF Network ; September 2015");
+        assert_eq!(
+            testnet.network_passphrase,
+            "Test SDF Network ; September 2015"
+        );
 
         let futurenet = well_known("futurenet").expect("futurenet should be a built-in");
-        assert_eq!(futurenet.network_passphrase, "Test SDF Future Network ; October 2022");
+        assert_eq!(
+            futurenet.network_passphrase,
+            "Test SDF Future Network ; October 2022"
+        );
 
         // #289 — mainnet is now a built-in
         let mainnet = well_known("mainnet").expect("mainnet should be a built-in");
-        assert_eq!(mainnet.network_passphrase, "Public Global Stellar Network ; September 2015");
+        assert_eq!(
+            mainnet.network_passphrase,
+            "Public Global Stellar Network ; September 2015"
+        );
 
         assert!(well_known("localnet").is_some());
         assert!(well_known("custom-xyz").is_none());
@@ -1489,12 +1477,25 @@ mod tests {
     fn test_mainnet_rpc_url_has_no_embedded_credential() {
         let mainnet = well_known("mainnet").expect("mainnet should be a built-in");
         let url = &mainnet.rpc_url;
-        assert!(!url.contains("validationcloud"), "must not use third-party paid provider");
-        assert!(!url.contains('?'), "URL must not contain query string credential");
-        assert!(!url.contains('@'), "URL must not contain userinfo credential");
+        assert!(
+            !url.contains("validationcloud"),
+            "must not use third-party paid provider"
+        );
+        assert!(
+            !url.contains('?'),
+            "URL must not contain query string credential"
+        );
+        assert!(
+            !url.contains('@'),
+            "URL must not contain userinfo credential"
+        );
         // Ensure path segments don't look like embedded API tokens/keys
         let after_scheme = url.split("://").nth(1).unwrap_or(url);
-        let segments: Vec<&str> = after_scheme.split('/').skip(1).filter(|s| !s.is_empty()).collect();
+        let segments: Vec<&str> = after_scheme
+            .split('/')
+            .skip(1)
+            .filter(|s| !s.is_empty())
+            .collect();
         for segment in segments {
             assert!(
                 segment.len() < 20,
@@ -1573,10 +1574,16 @@ mod tests {
         assert!(sub_names.contains(&"list"));
         assert!(sub_names.contains(&"use"));
         // #467/#404 — remove subcommand must exist
-        assert!(sub_names.contains(&"remove"), "network command must have 'remove' subcommand");
+        assert!(
+            sub_names.contains(&"remove"),
+            "network command must have 'remove' subcommand"
+        );
         // #406 — show subcommand must exist (replaces the old 'current' stub;
         // 'current' survives only as an alias, checked separately below)
-        assert!(sub_names.contains(&"show"), "network command must have 'show' subcommand");
+        assert!(
+            sub_names.contains(&"show"),
+            "network command must have 'show' subcommand"
+        );
     }
 
     // #467 — `network remove` removes a stored entry and clears default if it was the default
@@ -1610,10 +1617,14 @@ mod tests {
         let store = NetworkStore::default();
         // All four built-in presets should resolve
         for name in &["testnet", "futurenet", "mainnet", "localnet"] {
-            assert!(well_known(name).is_some(),
-                "well_known should resolve built-in preset: {name}");
-            assert!(!store.networks.contains_key(*name),
-                "default store should not contain built-in preset: {name}");
+            assert!(
+                well_known(name).is_some(),
+                "well_known should resolve built-in preset: {name}"
+            );
+            assert!(
+                !store.networks.contains_key(*name),
+                "default store should not contain built-in preset: {name}"
+            );
         }
         // The handler's contract: a name with `well_known().is_some()` but not in
         // `store.networks` is a built-in preset and must be refused with a clear
@@ -1709,7 +1720,10 @@ mod tests {
 
         let after = load_store(&path).unwrap();
         assert!(!after.networks.contains_key("mynet"));
-        assert!(after.default.is_none(), "default should be cleared when removed network was default");
+        assert!(
+            after.default.is_none(),
+            "default should be cleared when removed network was default"
+        );
     }
 
     // #404 — network remove: removing a non-default network does not clear the default
@@ -1745,20 +1759,25 @@ mod tests {
 
         let after = load_store(&path).unwrap();
         assert!(!after.networks.contains_key("beta"));
-        assert_eq!(after.default.as_deref(), Some("alpha"), "default should remain unchanged");
+        assert_eq!(
+            after.default.as_deref(),
+            Some("alpha"),
+            "default should remain unchanged"
+        );
     }
 
     // #406 — show (current alias): errors when no default is set
     #[test]
     fn show_errors_when_no_default_set() {
         let store = NetworkStore::default(); // no default
-        // The show handler returns Err(InvalidArgument) when current_name is None
+                                             // The show handler returns Err(InvalidArgument) when current_name is None
         let current_name: Option<&str> = store.default.as_deref();
         assert!(current_name.is_none());
         // Confirm this would map to an error
         let result: Result<()> = match current_name {
             None => Err(ForgeError::InvalidArgument(
-                "no default network is set — run `soroban-forge network use <name>` to select one".into(),
+                "no default network is set — run `soroban-forge network use <name>` to select one"
+                    .into(),
             )),
             Some(_) => Ok(()),
         };
@@ -1792,9 +1811,15 @@ mod tests {
     fn show_has_current_as_alias() {
         let plugin = NetworkPlugin;
         let cmd = plugin.command();
-        let show_cmd = cmd.get_subcommands().find(|s| s.get_name() == "show").expect("show must exist");
+        let show_cmd = cmd
+            .get_subcommands()
+            .find(|s| s.get_name() == "show")
+            .expect("show must exist");
         let aliases: Vec<&str> = show_cmd.get_all_aliases().collect();
-        assert!(aliases.contains(&"current"), "show must have 'current' as an alias; got: {aliases:?}");
+        assert!(
+            aliases.contains(&"current"),
+            "show must have 'current' as an alias; got: {aliases:?}"
+        );
     }
 
     // #406 — show: JSON output includes name, rpc_url, and network_passphrase
@@ -1846,7 +1871,10 @@ mod tests {
         let existing = "[network]\nname = \"localnet\"\n";
         let result = patch_forge_toml_network(existing, "testnet");
         assert!(result.contains("name = \"testnet\""), "{result}");
-        assert!(!result.contains("name = \"localnet\""), "old name must be replaced: {result}");
+        assert!(
+            !result.contains("name = \"localnet\""),
+            "old name must be replaced: {result}"
+        );
     }
 
     // #290 — patch_forge_toml_network: insert name key when section exists but name is missing
@@ -1855,7 +1883,10 @@ mod tests {
         let existing = "[network]\nrpc_url = \"https://example.com\"\n";
         let result = patch_forge_toml_network(existing, "testnet");
         assert!(result.contains("name = \"testnet\""), "{result}");
-        assert!(result.contains("rpc_url"), "other keys must be preserved: {result}");
+        assert!(
+            result.contains("rpc_url"),
+            "other keys must be preserved: {result}"
+        );
     }
 
     // #290 — write_network_to_forge_toml creates the file if it doesn't exist
@@ -1886,7 +1917,11 @@ mod tests {
     fn active_network_name_forge_toml_beats_store_default() {
         use soroban_forge_core::ForgeContext;
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("forge.toml"), "[network]\nname = \"futurenet\"\n").unwrap();
+        std::fs::write(
+            dir.path().join("forge.toml"),
+            "[network]\nname = \"futurenet\"\n",
+        )
+        .unwrap();
         let mut store = NetworkStore::default();
         store.default = Some("localnet".into());
         let ctx = ForgeContext::new(dir.path().to_path_buf(), 0).unwrap();
@@ -1975,13 +2010,20 @@ mod tests {
 
         let result = probe_endpoint(&down, Duration::from_secs(2));
         assert!(!result.is_reachable(), "{result:?}");
-        assert!(result.label().starts_with("[unreachable: "), "{}", result.label());
+        assert!(
+            result.label().starts_with("[unreachable: "),
+            "{}",
+            result.label()
+        );
     }
 
     #[test]
     fn probe_reports_malformed_urls_as_unreachable() {
         let result = probe_endpoint("not a url", Duration::from_secs(1));
-        assert_eq!(result, Reachability::Unreachable("`not a url` has no scheme".into()));
+        assert_eq!(
+            result,
+            Reachability::Unreachable("`not a url` has no scheme".into())
+        );
     }
 
     #[test]
@@ -1996,7 +2038,10 @@ mod tests {
         let mut checks = BTreeMap::new();
         for name in ["alpha-up", "beta-down"] {
             let url = &store.networks[name].rpc_url;
-            checks.insert(name.to_string(), probe_endpoint(url, Duration::from_secs(2)));
+            checks.insert(
+                name.to_string(),
+                probe_endpoint(url, Duration::from_secs(2)),
+            );
         }
 
         let out = format_list_checked(&store, &checks);
@@ -2022,7 +2067,10 @@ mod tests {
 
         let out = format_list(&store);
         assert!(!out.contains("reachable"), "{out}");
-        assert!(out.contains(&format!("alpha-up   {up}  (Mock Network)")), "{out}");
+        assert!(
+            out.contains(&format!("alpha-up   {up}  (Mock Network)")),
+            "{out}"
+        );
     }
 
     #[test]

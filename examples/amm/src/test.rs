@@ -1,10 +1,10 @@
 use super::*;
 use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger};
+use soroban_sdk::IntoVal;
 use soroban_sdk::{
     token::StellarAssetClient, token::TokenClient, Address, Env, Symbol, TryFromVal, Val, Vec,
 };
-use soroban_sdk::IntoVal;
 
 /// Every event published so far as `(contract, topics, data)` tuples.
 ///
@@ -13,12 +13,18 @@ use soroban_sdk::IntoVal;
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -31,7 +37,6 @@ fn all_events(
     }
     out
 }
-
 
 /// Decode the last published event into (name, topic address, data values).
 fn last_event(env: &Env) -> (Symbol, Address, Vec<Val>) {
@@ -147,7 +152,10 @@ fn swap_preserves_constant_product_invariant() {
     let k_after = ra1 * rb1;
 
     // The core acceptance check: x*y=k holds and grows by the fee.
-    assert!(k_after >= k_before, "invariant violated: {k_after} < {k_before}");
+    assert!(
+        k_after >= k_before,
+        "invariant violated: {k_after} < {k_before}"
+    );
     // Trader received exactly the requested output and paid the input in.
     assert_eq!(token_b.client.balance(&trader), 100);
     assert_eq!(rb1, rb0 - 100);
@@ -189,7 +197,10 @@ fn swap_then_withdraw_returns_fees_to_provider() {
     // As the sole provider, Alice withdraws everything; her token A balance
     // now exceeds the original 1000 because the swap fed fees into reserve A.
     let (out_a, out_b) = pool.withdraw(&alice, &minted, &1, &1);
-    assert!(out_a > 1_000, "provider should reclaim more A than deposited");
+    assert!(
+        out_a > 1_000,
+        "provider should reclaim more A than deposited"
+    );
     assert!(out_b < 1_000, "B reserve was drawn down by the swap");
 }
 
@@ -289,7 +300,10 @@ fn get_amount_out_quote_matches_actual_swap() {
     let actual_in = pool.swap(&trader, &false, &quoted_out, &1_000);
 
     // Rounding means buying `quoted_out` never costs more than the 200 quoted.
-    assert!(actual_in <= 200, "buying the quoted output should not cost more than the quoted input");
+    assert!(
+        actual_in <= 200,
+        "buying the quoted output should not cost more than the quoted input"
+    );
     assert_eq!(token_b.client.balance(&trader), quoted_out);
 }
 
@@ -333,7 +347,11 @@ fn instance_storage_outlives_the_default_ttl() {
     assert_eq!(pool.get_reserves(), (500, 2_000));
 
     let ttl = env.as_contract(&pool.address, || env.storage().instance().get_ttl());
-    assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+    assert!(
+        ttl >= INSTANCE_TTL_THRESHOLD,
+        "instance TTL was not extended: {}",
+        ttl
+    );
 }
 
 #[test]
@@ -348,7 +366,11 @@ fn deposit_publishes_exact_event() {
         &env,
         "deposit",
         &alice,
-        &[1_000i128.into_val(&env), 1_000i128.into_val(&env), minted.into_val(&env)],
+        &[
+            1_000i128.into_val(&env),
+            1_000i128.into_val(&env),
+            minted.into_val(&env),
+        ],
     );
 }
 
@@ -365,7 +387,11 @@ fn swap_publishes_exact_event() {
         &env,
         "swap",
         &alice,
-        &[false.into_val(&env), spent.into_val(&env), 100i128.into_val(&env)],
+        &[
+            false.into_val(&env),
+            spent.into_val(&env),
+            100i128.into_val(&env),
+        ],
     );
 }
 
@@ -382,7 +408,11 @@ fn withdraw_publishes_exact_event() {
         &env,
         "withdraw",
         &alice,
-        &[minted.into_val(&env), out_a.into_val(&env), out_b.into_val(&env)],
+        &[
+            minted.into_val(&env),
+            out_a.into_val(&env),
+            out_b.into_val(&env),
+        ],
     );
 }
 
@@ -397,23 +427,47 @@ fn deposit_swap_withdraw_publish_contractevents() {
     let (name, to, data) = last_event(&env);
     assert_eq!(name, Symbol::new(&env, "deposit"));
     assert_eq!(to, alice);
-    assert_eq!(i128::try_from_val(&env, &data.get(0).unwrap()).unwrap(), 1_000);
-    assert_eq!(i128::try_from_val(&env, &data.get(1).unwrap()).unwrap(), 1_000);
-    assert_eq!(i128::try_from_val(&env, &data.get(2).unwrap()).unwrap(), minted);
+    assert_eq!(
+        i128::try_from_val(&env, &data.get(0).unwrap()).unwrap(),
+        1_000
+    );
+    assert_eq!(
+        i128::try_from_val(&env, &data.get(1).unwrap()).unwrap(),
+        1_000
+    );
+    assert_eq!(
+        i128::try_from_val(&env, &data.get(2).unwrap()).unwrap(),
+        minted
+    );
 
     let spent = pool.swap(&alice, &false, &100, &1_000);
     let (name, to, data) = last_event(&env);
     assert_eq!(name, Symbol::new(&env, "swap"));
     assert_eq!(to, alice);
     assert!(!bool::try_from_val(&env, &data.get(0).unwrap()).unwrap());
-    assert_eq!(i128::try_from_val(&env, &data.get(1).unwrap()).unwrap(), spent);
-    assert_eq!(i128::try_from_val(&env, &data.get(2).unwrap()).unwrap(), 100);
+    assert_eq!(
+        i128::try_from_val(&env, &data.get(1).unwrap()).unwrap(),
+        spent
+    );
+    assert_eq!(
+        i128::try_from_val(&env, &data.get(2).unwrap()).unwrap(),
+        100
+    );
 
     let (out_a, out_b) = pool.withdraw(&alice, &minted, &1, &1);
     let (name, to, data) = last_event(&env);
     assert_eq!(name, Symbol::new(&env, "withdraw"));
     assert_eq!(to, alice);
-    assert_eq!(i128::try_from_val(&env, &data.get(0).unwrap()).unwrap(), minted);
-    assert_eq!(i128::try_from_val(&env, &data.get(1).unwrap()).unwrap(), out_a);
-    assert_eq!(i128::try_from_val(&env, &data.get(2).unwrap()).unwrap(), out_b);
+    assert_eq!(
+        i128::try_from_val(&env, &data.get(0).unwrap()).unwrap(),
+        minted
+    );
+    assert_eq!(
+        i128::try_from_val(&env, &data.get(1).unwrap()).unwrap(),
+        out_a
+    );
+    assert_eq!(
+        i128::try_from_val(&env, &data.get(2).unwrap()).unwrap(),
+        out_b
+    );
 }

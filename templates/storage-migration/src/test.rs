@@ -30,7 +30,9 @@ fn deploy_v1(env: &Env, v1_counter: u32, in_persistent: bool) -> (Address, Addre
         if in_persistent {
             persistent.set(&DataKey::CounterV1, &v1_counter);
         } else {
-            env.storage().instance().set(&DataKey::CounterV1, &v1_counter);
+            env.storage()
+                .instance()
+                .set(&DataKey::CounterV1, &v1_counter);
         }
     });
     (contract_id, admin)
@@ -52,8 +54,9 @@ fn test_constructor_stores_the_admin() {
     let env = Env::default();
     let (contract_id, admin) = deploy(&env, 0, "Alice");
 
-    let stored: Address =
-        env.as_contract(&contract_id, || env.storage().instance().get(&DataKey::Admin).unwrap());
+    let stored: Address = env.as_contract(&contract_id, || {
+        env.storage().instance().get(&DataKey::Admin).unwrap()
+    });
     assert_eq!(stored, admin);
 }
 

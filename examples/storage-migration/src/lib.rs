@@ -16,7 +16,7 @@
 #![no_std]
 
 use soroban_sdk::{
-    contracterror, contract, contractevent, contractimpl, contracttype, panic_with_error, Address,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, Address,
     BytesN, Env, String,
 };
 
@@ -61,7 +61,6 @@ pub enum Error {
     CounterOverflow = 2,
     NotInitialized = 3,
 }
-
 
 /// Ledgers per day, assuming ~5s per ledger.
 pub const DAY_IN_LEDGERS: u32 = 17280;
@@ -174,7 +173,9 @@ fn put_name(env: &Env, name: &String) {
 }
 
 fn stored_name(env: &Env) -> Option<String> {
-    env.storage().persistent().get::<_, String>(&DataKey::NameV2)
+    env.storage()
+        .persistent()
+        .get::<_, String>(&DataKey::NameV2)
 }
 
 fn get_name_internal(env: &Env) -> String {

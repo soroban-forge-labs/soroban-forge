@@ -147,7 +147,10 @@ pub fn has_criterion_dependency(manifest: &str) -> bool {
         }
         if let Some(target) = val.get("target").and_then(|t| t.as_table()) {
             for target_val in target.values() {
-                if let Some(target_dev_deps) = target_val.get("dev-dependencies").and_then(|d| d.as_table()) {
+                if let Some(target_dev_deps) = target_val
+                    .get("dev-dependencies")
+                    .and_then(|d| d.as_table())
+                {
                     if target_dev_deps.contains_key("criterion") {
                         return true;
                     }
@@ -165,7 +168,10 @@ pub fn has_criterion_dependency(manifest: &str) -> bool {
 pub fn has_forge_bench_target(manifest: &str) -> bool {
     if let Ok(val) = toml::from_str::<toml::Value>(manifest) {
         if let Some(benches) = val.get("bench").and_then(|b| b.as_array()) {
-            if benches.iter().any(|b| b.get("name").and_then(|n| n.as_str()) == Some("forge_bench")) {
+            if benches
+                .iter()
+                .any(|b| b.get("name").and_then(|n| n.as_str()) == Some("forge_bench"))
+            {
                 return true;
             }
         }
@@ -201,7 +207,9 @@ pub fn ensure_bench_target(manifest: &str) -> Option<String> {
         if manifest.contains("[dev-dependencies]") {
             updated.push_str(&format!("\n{CRITERION_LINE}\n\n{BENCH_SECTION}\n"));
         } else {
-            updated.push_str(&format!("\n[dev-dependencies]\n{CRITERION_LINE}\n\n{BENCH_SECTION}\n"));
+            updated.push_str(&format!(
+                "\n[dev-dependencies]\n{CRITERION_LINE}\n\n{BENCH_SECTION}\n"
+            ));
         }
     } else if !has_crit && has_bench {
         if manifest.contains("[dev-dependencies]") {

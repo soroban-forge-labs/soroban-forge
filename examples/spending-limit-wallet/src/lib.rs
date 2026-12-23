@@ -61,7 +61,11 @@ impl MultisigContract {
             panic_with_error(&env, AccError::InvalidThreshold);
         }
         for signer in signers.iter() {
-            if env.storage().instance().has(&DataKey::Signer(signer.clone())) {
+            if env
+                .storage()
+                .instance()
+                .has(&DataKey::Signer(signer.clone()))
+            {
                 panic_with_error(&env, AccError::DuplicateSigner);
             }
             env.storage().instance().set(&DataKey::Signer(signer), &());
@@ -70,7 +74,9 @@ impl MultisigContract {
         env.storage()
             .instance()
             .set(&DataKey::SignerCnt, &signers.len());
-        env.storage().instance().set(&DataKey::Threshold, &threshold);
+        env.storage()
+            .instance()
+            .set(&DataKey::Threshold, &threshold);
     }
 
     /// Atomically replace the signer set and threshold.
@@ -93,7 +99,11 @@ impl MultisigContract {
         }
 
         for signer in new_signers.iter() {
-            if env.storage().instance().has(&DataKey::Signer(signer.clone())) {
+            if env
+                .storage()
+                .instance()
+                .has(&DataKey::Signer(signer.clone()))
+            {
                 panic_with_error(&env, AccError::DuplicateSigner);
             }
             env.storage().instance().set(&DataKey::Signer(signer), &());
@@ -117,15 +127,13 @@ impl MultisigContract {
     /// operations on the account itself — no duplicate auth logic needed.
     pub fn set_threshold(env: Env, threshold: u32) {
         env.current_contract_address().require_auth();
-        let signer_cnt: u32 = env
-            .storage()
-            .instance()
-            .get(&DataKey::SignerCnt)
-            .unwrap();
+        let signer_cnt: u32 = env.storage().instance().get(&DataKey::SignerCnt).unwrap();
         if threshold == 0 || threshold > signer_cnt {
             panic_with_error(&env, AccError::InvalidThreshold);
         }
-        env.storage().instance().set(&DataKey::Threshold, &threshold);
+        env.storage()
+            .instance()
+            .set(&DataKey::Threshold, &threshold);
     }
 
     /// Current threshold (`M`).
@@ -152,11 +160,7 @@ impl CustomAccountInterface for MultisigContract {
         //    known signer, in strictly ascending key order (cheap dedup).
         authenticate(&env, &signature_payload, &signatures)?;
 
-        let signer_cnt: u32 = env
-            .storage()
-            .instance()
-            .get(&DataKey::SignerCnt)
-            .unwrap();
+        let signer_cnt: u32 = env.storage().instance().get(&DataKey::SignerCnt).unwrap();
         let threshold: u32 = env.storage().instance().get(&DataKey::Threshold).unwrap();
         let all_signed = signatures.len() == signer_cnt;
 
@@ -167,8 +171,7 @@ impl CustomAccountInterface for MultisigContract {
                 // Operations on the account contract itself need every signer.
                 Context::Contract(c) => c.contract == curr_contract,
                 // So does deploying new contracts on the account's behalf.
-                Context::CreateContractHostFn(_)
-                | Context::CreateContractWithCtorHostFn(_) => true,
+                Context::CreateContractHostFn(_) | Context::CreateContractWithCtorHostFn(_) => true,
             };
             if needs_all && !all_signed {
                 return Err(AccError::NotEnoughSigners);

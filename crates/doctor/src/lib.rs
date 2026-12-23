@@ -1525,7 +1525,10 @@ impl ForgePlugin for DoctorPlugin {
 
         if let Some(selected) = selected_check {
             let normalized = normalize_check_name(selected);
-            if !list_check_names().iter().any(|n| normalize_check_name(n) == normalized) {
+            if !list_check_names()
+                .iter()
+                .any(|n| normalize_check_name(n) == normalized)
+            {
                 return Err(ForgeError::InvalidArgument(format!(
                     "unknown doctor check `{selected}` (valid: {})",
                     list_check_names().join(", ")
@@ -1562,7 +1565,9 @@ impl ForgePlugin for DoctorPlugin {
                 if let Some(selected) = selected_check {
                     checks = checks
                         .into_iter()
-                        .filter(|check| normalize_check_name(check.name) == normalize_check_name(selected))
+                        .filter(|check| {
+                            normalize_check_name(check.name) == normalize_check_name(selected)
+                        })
                         .collect();
                 }
             }
@@ -1668,13 +1673,18 @@ mod tests {
     #[test]
     fn classify_legacy_wasm_target_warns_instead_of_failing() {
         // #484 — the real classifier, not a hand-built Check.
-        let missing = classify_legacy_wasm_target(Some("wasm32v1-none\nx86_64-unknown-linux-gnu\n"), true);
+        let missing =
+            classify_legacy_wasm_target(Some("wasm32v1-none\nx86_64-unknown-linux-gnu\n"), true);
         assert_eq!(missing.status, Status::Warn);
         assert_eq!(missing.name, "wasm32-unknown-unknown");
         assert!(missing.detail.contains("optional"), "{}", missing.detail);
-        assert_eq!(missing.fix, Some("rustup target add wasm32-unknown-unknown"));
+        assert_eq!(
+            missing.fix,
+            Some("rustup target add wasm32-unknown-unknown")
+        );
 
-        let present = classify_legacy_wasm_target(Some("wasm32-unknown-unknown\nwasm32v1-none\n"), true);
+        let present =
+            classify_legacy_wasm_target(Some("wasm32-unknown-unknown\nwasm32v1-none\n"), true);
         assert_eq!(present.status, Status::Pass);
 
         let unknown = classify_legacy_wasm_target(None, false);
@@ -1770,9 +1780,18 @@ mod tests {
 
     #[test]
     fn known_bad_stellar_cli_versions_warn_with_recommendation() {
-        assert_eq!(known_broken_stellar_cli_replacement("stellar-cli 27.0.0"), Some("27.0.1"));
-        assert_eq!(known_broken_stellar_cli_replacement("stellar-cli 28.0.0"), Some("28.0.1"));
-        assert_eq!(known_broken_stellar_cli_replacement("stellar-cli 26.1.0"), None);
+        assert_eq!(
+            known_broken_stellar_cli_replacement("stellar-cli 27.0.0"),
+            Some("27.0.1")
+        );
+        assert_eq!(
+            known_broken_stellar_cli_replacement("stellar-cli 28.0.0"),
+            Some("28.0.1")
+        );
+        assert_eq!(
+            known_broken_stellar_cli_replacement("stellar-cli 26.1.0"),
+            None
+        );
     }
 
     #[test]

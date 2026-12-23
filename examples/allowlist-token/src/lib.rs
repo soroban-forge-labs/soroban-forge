@@ -141,9 +141,11 @@ fn get_balance(env: &Env, addr: &Address) -> i128 {
     match env.storage().persistent().get::<_, i128>(&key) {
         Some(balance) => {
             // Reads keep an existing balance alive; missing entries are not created.
-            env.storage()
-                .persistent()
-                .extend_ttl(&key, BALANCE_LIFETIME_THRESHOLD, BALANCE_BUMP_AMOUNT);
+            env.storage().persistent().extend_ttl(
+                &key,
+                BALANCE_LIFETIME_THRESHOLD,
+                BALANCE_BUMP_AMOUNT,
+            );
             balance
         }
         None => 0,
@@ -169,10 +171,9 @@ fn get_allowance(env: &Env, from: &Address, spender: &Address) -> i128 {
 }
 
 fn set_allowance(env: &Env, from: &Address, spender: &Address, amount: i128, live_until: u32) {
-    env.storage().persistent().set(
-        &DataKey::Allowance(from.clone(), spender.clone()),
-        &amount,
-    );
+    env.storage()
+        .persistent()
+        .set(&DataKey::Allowance(from.clone(), spender.clone()), &amount);
     env.storage().persistent().extend_ttl(
         &DataKey::Allowance(from.clone(), spender.clone()),
         ALLOWANCE_LIFETIME_THRESHOLD,
@@ -232,13 +233,7 @@ pub struct AllowlistToken;
 #[contractimpl]
 impl AllowlistToken {
     /// Initialize the token with an admin and metadata.
-    pub fn __constructor(
-        env: Env,
-        admin: Address,
-        name: String,
-        symbol: String,
-        decimals: u32,
-    ) {
+    pub fn __constructor(env: Env, admin: Address, name: String, symbol: String, decimals: u32) {
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Name, &name);
         env.storage().instance().set(&DataKey::Symbol, &symbol);
@@ -324,9 +319,7 @@ impl AllowlistToken {
         if admin != get_admin(&env) {
             panic_with_error!(&env, Error::NotAdmin);
         }
-        env.storage()
-            .persistent()
-            .remove(&DataKey::Allowed(addr));
+        env.storage().persistent().remove(&DataKey::Allowed(addr));
         extend_instance_ttl(&env);
     }
 
@@ -373,7 +366,13 @@ impl AllowlistToken {
     }
 
     /// Approve `spender` to spend up to `amount` tokens on behalf of `from`.
-    pub fn approve(env: Env, from: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+    pub fn approve(
+        env: Env,
+        from: Address,
+        spender: Address,
+        amount: i128,
+        live_until_ledger: u32,
+    ) {
         from.require_auth();
         check_amount(&env, amount);
         check_allowed(&env, &from);
@@ -391,12 +390,7 @@ impl AllowlistToken {
         spend_balance(&env, &from, amount);
         receive_balance(&env, &to, amount);
         extend_instance_ttl(&env);
-        Transfer {
-            from,
-            to,
-            amount,
-        }
-        .publish(&env);
+        Transfer { from, to, amount }.publish(&env);
     }
 
     /// Transfer tokens from `from` to `to` using the caller's allowance.
@@ -413,12 +407,7 @@ impl AllowlistToken {
         spend_balance(&env, &from, amount);
         receive_balance(&env, &to, amount);
         extend_instance_ttl(&env);
-        Transfer {
-            from,
-            to,
-            amount,
-        }
-        .publish(&env);
+        Transfer { from, to, amount }.publish(&env);
     }
 
     /// Burn tokens from `from`. Caller must be `from`.

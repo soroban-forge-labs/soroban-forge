@@ -198,9 +198,7 @@ mod logging_tests {
     fn trace_records_are_written_to_file_at_verbosity_two() {
         let verbosity = 2;
         let file_level = verbosity_level(verbosity);
-        let console = env_logger::Builder::new()
-            .filter_level(file_level)
-            .build();
+        let console = env_logger::Builder::new().filter_level(file_level).build();
         let log_file = tempfile::NamedTempFile::new().unwrap();
         let logger = ForgeLogger {
             console,

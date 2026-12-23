@@ -73,7 +73,12 @@ fn wrong_depositor_cannot_deposit() {
     let stranger = Address::generate(&env);
     env.mock_auths(&[MockAuth {
         address: &stranger,
-        invoke: &MockAuthInvoke { contract: &escrow.address, fn_name: "deposit", args: ().into_val(&env), sub_invokes: &[] },
+        invoke: &MockAuthInvoke {
+            contract: &escrow.address,
+            fn_name: "deposit",
+            args: ().into_val(&env),
+            sub_invokes: &[],
+        },
     }]);
     assert!(escrow.try_deposit().is_err());
 }

@@ -1,8 +1,8 @@
 use super::*;
 use soroban_sdk::testutils::storage::{Instance as _, Persistent as _};
 use soroban_sdk::testutils::Address as _;
-use soroban_sdk::testutils::{Events as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::testutils::Ledger as _;
+use soroban_sdk::testutils::{Events as _, MockAuth, MockAuthInvoke};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::{Address, Env, IntoVal, Symbol, TryFromVal, Val, Vec};
 
@@ -13,12 +13,18 @@ use soroban_sdk::{Address, Env, IntoVal, Symbol, TryFromVal, Val, Vec};
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -32,13 +38,17 @@ fn all_events(
     out
 }
 
-
 fn setup(env: &Env) -> (AllowlistTokenClient<'_>, Address, Address, Address) {
     env.mock_all_auths();
     let admin = Address::generate(env);
     let id = env.register(
         AllowlistToken,
-        (&admin, String::from_str(env, "Allowlist Token"), String::from_str(env, "ALT"), 7u32),
+        (
+            &admin,
+            String::from_str(env, "Allowlist Token"),
+            String::from_str(env, "ALT"),
+            7u32,
+        ),
     );
     let client = AllowlistTokenClient::new(env, &id);
     let alice = Address::generate(env);
@@ -82,7 +92,9 @@ fn records_auth_for_every_authorized_entrypoint() {
     let (client, admin, alice, bob) = setup(&env);
     let token = token(&env, &client);
     let spender = Address::generate(&env);
-    for who in [&alice, &bob, &spender] { client.add_to_allowlist(&admin, who); }
+    for who in [&alice, &bob, &spender] {
+        client.add_to_allowlist(&admin, who);
+    }
     client.mint(&admin, &alice, &1_000);
     assert_authorized_by(&env, &admin);
     client.remove_from_allowlist(&admin, &bob);
@@ -109,10 +121,15 @@ fn wrong_signer_cannot_add_to_allowlist() {
     let env = Env::default();
     let (client, admin, alice, bob) = setup(&env);
     let stranger = Address::generate(&env);
-    env.mock_auths(&[MockAuth { address: &stranger, invoke: &MockAuthInvoke {
-        contract: &client.address, fn_name: "add_to_allowlist",
-        args: (&admin, &bob).into_val(&env), sub_invokes: &[],
-    }}]);
+    env.mock_auths(&[MockAuth {
+        address: &stranger,
+        invoke: &MockAuthInvoke {
+            contract: &client.address,
+            fn_name: "add_to_allowlist",
+            args: (&admin, &bob).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
     assert!(client.try_add_to_allowlist(&alice, &bob).is_err());
 }
 
@@ -360,7 +377,9 @@ fn mint_overflow_returns_contract_error() {
     // Minting even one more unit would overflow the balance and the supply.
     assert_eq!(
         client.try_mint(&admin, &alice, &1),
-        Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::Overflow as u32
+        )))
     );
     assert_eq!(client.balance(&alice), i128::MAX);
     assert_eq!(client.total_supply(), i128::MAX);
@@ -384,7 +403,9 @@ fn transfer_overflow_returns_contract_error() {
     // Bob already holds 1, so receiving i128::MAX would overflow his balance.
     assert_eq!(
         client.try_transfer(&alice, &bob, &i128::MAX),
-        Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32)))
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::Overflow as u32
+        )))
     );
     assert_eq!(client.balance(&alice), i128::MAX);
     assert_eq!(client.balance(&bob), 1);

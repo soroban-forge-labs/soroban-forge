@@ -64,8 +64,8 @@ fn write_atomic_inner(
     // Scope the write so the file is closed (flushed to the OS) before the
     // rename. `rename` on an open file is fine on Unix but not on Windows.
     {
-        let mut file = create_temp(&tmp)
-            .map_err(ForgeError::io(format!("creating {}", tmp.display())))?;
+        let mut file =
+            create_temp(&tmp).map_err(ForgeError::io(format!("creating {}", tmp.display())))?;
         file.write_all(contents.as_bytes())
             .map_err(ForgeError::io(format!("writing {}", tmp.display())))?;
         // Without this, a crash after `rename` can leave a zero-length file:
@@ -100,10 +100,8 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "soroban-forge-atomic-{tag}-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("soroban-forge-atomic-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -156,7 +154,11 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
             .collect();
-        assert_eq!(entries, vec!["store.json".to_string()], "stray temp file left: {entries:?}");
+        assert_eq!(
+            entries,
+            vec!["store.json".to_string()],
+            "stray temp file left: {entries:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -175,7 +177,10 @@ mod tests {
 
         assert!(result.is_err(), "writing under a file must fail");
         // The blocking file is intact, and no partial store was created.
-        assert_eq!(std::fs::read_to_string(&blocker).unwrap(), "not a directory");
+        assert_eq!(
+            std::fs::read_to_string(&blocker).unwrap(),
+            "not a directory"
+        );
         assert!(!path.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

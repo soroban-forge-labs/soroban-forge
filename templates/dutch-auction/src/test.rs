@@ -153,15 +153,9 @@ fn test_purchase_at_floor_price() {
         ctx.floor_price
     );
     // Buyer received the auctioned asset tokens
-    assert_eq!(
-        ctx.asset_token.client.balance(&ctx.buyer),
-        ctx.asset_amount
-    );
+    assert_eq!(ctx.asset_token.client.balance(&ctx.buyer), ctx.asset_amount);
     // Contract has no remaining asset tokens
-    assert_eq!(
-        ctx.asset_token.client.balance(&ctx.contract.address),
-        0
-    );
+    assert_eq!(ctx.asset_token.client.balance(&ctx.contract.address), 0);
 
     // State is Settled
     assert_eq!(ctx.contract.get_state(), AuctionState::Settled);
@@ -181,10 +175,7 @@ fn test_purchase_mid_auction() {
     assert_eq!(price_paid, 600);
 
     assert_eq!(ctx.payment_token.client.balance(&ctx.seller), 600);
-    assert_eq!(
-        ctx.asset_token.client.balance(&ctx.buyer),
-        ctx.asset_amount
-    );
+    assert_eq!(ctx.asset_token.client.balance(&ctx.buyer), ctx.asset_amount);
     assert_eq!(ctx.contract.get_state(), AuctionState::Settled);
 }
 
@@ -200,7 +191,10 @@ fn test_cannot_buy_before_funding() {
     );
     assert_eq!(ctx.contract.get_state(), AuctionState::Pending);
     assert_eq!(ctx.payment_token.client.balance(&ctx.buyer), 10_000);
-    assert_eq!(ctx.asset_token.client.balance(&ctx.seller), ctx.asset_amount);
+    assert_eq!(
+        ctx.asset_token.client.balance(&ctx.seller),
+        ctx.asset_amount
+    );
 }
 
 #[test]
@@ -280,7 +274,12 @@ fn auth_is_required_from_the_expected_buyer() {
     let stranger = Address::generate(&env);
     env.mock_auths(&[MockAuth {
         address: &stranger,
-        invoke: &MockAuthInvoke { contract: &ctx.contract.address, fn_name: "buy", args: (&stranger,).into_val(&env), sub_invokes: &[] },
+        invoke: &MockAuthInvoke {
+            contract: &ctx.contract.address,
+            fn_name: "buy",
+            args: (&stranger,).into_val(&env),
+            sub_invokes: &[],
+        },
     }]);
     assert!(ctx.contract.try_buy(&ctx.buyer).is_err());
 }

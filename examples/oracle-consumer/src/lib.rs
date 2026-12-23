@@ -15,7 +15,7 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contractclient, contractevent, contracterror, contractimpl, contracttype,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
     panic_with_error, Address, Env, Symbol,
 };
 
@@ -153,7 +153,9 @@ impl OracleConsumerContract {
         let admin: Address = env.storage().instance().get(&DataKey::Admin).unwrap();
         admin.require_auth();
         let old_max_price_age: u64 = env.storage().instance().get(&DataKey::MaxPriceAge).unwrap();
-        env.storage().instance().set(&DataKey::MaxPriceAge, &max_price_age);
+        env.storage()
+            .instance()
+            .set(&DataKey::MaxPriceAge, &max_price_age);
         MaxPriceAgeUpdated {
             admin,
             old_max_price_age,

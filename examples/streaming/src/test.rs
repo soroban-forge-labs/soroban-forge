@@ -1,10 +1,13 @@
 extern crate std;
 
-use soroban_sdk::testutils::Events as _;
 use super::*;
-use soroban_sdk::testutils::{AuthorizedFunction};
 use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{symbol_short, testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal};
+use soroban_sdk::testutils::AuthorizedFunction;
+use soroban_sdk::testutils::Events as _;
+use soroban_sdk::{
+    symbol_short, testutils::Ledger, token::StellarAssetClient, token::TokenClient, Address, Env,
+    IntoVal,
+};
 
 /// Every event published so far as `(contract, topics, data)` tuples.
 ///
@@ -13,12 +16,18 @@ use soroban_sdk::{symbol_short, testutils::Ledger, token::StellarAssetClient, to
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -31,7 +40,6 @@ fn all_events(
     }
     out
 }
-
 
 struct Tok<'a> {
     address: Address,
@@ -64,7 +72,13 @@ fn setup(env: &Env) -> (StreamingContractClient<'_>, Tok<'_>, Address, Address, 
     let contract_id = env.register(StreamingContract, ());
     let contract = StreamingContractClient::new(env, &contract_id);
 
-    contract.initialize(&sender, &token.address, &recipient, &duration_seconds, &100_000);
+    contract.initialize(
+        &sender,
+        &token.address,
+        &recipient,
+        &duration_seconds,
+        &100_000,
+    );
 
     token.admin.mint(&sender, &100_000);
     contract.fund();
@@ -117,7 +131,12 @@ fn post_stream_claims_full_amount() {
 
     let claimed = contract.claim();
     // Events cover only the latest top-level call, so count them now.
-    let published = env.events().all().filter_by_contract(&contract.address).events().len();
+    let published = env
+        .events()
+        .all()
+        .filter_by_contract(&contract.address)
+        .events()
+        .len();
     assert_eq!(claimed, 100_000);
     assert_eq!(token.client.balance(&recipient), 100_000);
     // fund (in setup) + claim events published so far.
@@ -182,7 +201,12 @@ fn sender_can_cancel_stream() {
     env.ledger().with_mut(|li| li.timestamp = start_ts + 2000);
     let (recipient_paid, sender_refunded) = contract.cancel();
     // Events cover only the latest top-level call, so count them now.
-    let published = env.events().all().filter_by_contract(&contract.address).events().len();
+    let published = env
+        .events()
+        .all()
+        .filter_by_contract(&contract.address)
+        .events()
+        .len();
     assert_eq!(recipient_paid, 50_000);
     assert_eq!(sender_refunded, 50_000);
     assert_eq!(token.client.balance(&recipient), 50_000);
@@ -238,8 +262,7 @@ fn storage_survives_past_the_default_ttl() {
     let env = Env::default();
     let (contract, token, _sender, recipient, start_ts) = setup(&env);
 
-    let instance_ttl =
-        || env.as_contract(&contract.address, || env.storage().instance().get_ttl());
+    let instance_ttl = || env.as_contract(&contract.address, || env.storage().instance().get_ttl());
     let default_ttl = env.ledger().get().min_persistent_entry_ttl;
     // Inspect before advancing so recording-mode auto-restore cannot mask an expired entry.
     assert!(instance_ttl() > default_ttl);

@@ -152,7 +152,11 @@ impl NetworkArgs {
             Some("testnet") => Some("Test SDF Network ; September 2015".to_string()),
             Some(_) => None,
             None => {
-                let rpc = self.rpc_url.as_deref().unwrap_or_default().to_ascii_lowercase();
+                let rpc = self
+                    .rpc_url
+                    .as_deref()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
                 if rpc.contains("futurenet") {
                     Some("Test SDF Future Network ; October 2022".to_string())
                 } else if rpc.is_empty() || rpc.contains("testnet") {
@@ -214,7 +218,10 @@ fn path_str(path: &Path) -> Result<&str> {
 ///
 /// Thin system-touching wrapper; not unit-tested.
 fn stream_command(command: &mut std::process::Command) -> std::io::Result<Output> {
-    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
     let mut stdout = child.stdout.take().expect("stdout was piped");
     let mut stderr = child.stderr.take().expect("stderr was piped");
     let stdout_reader = std::thread::spawn(move || {
@@ -248,7 +255,11 @@ fn stream_command(command: &mut std::process::Command) -> std::io::Result<Output
     let status = child.wait()?;
     let stdout = stdout_reader.join().expect("stdout reader did not panic")?;
     let stderr = stderr_reader.join().expect("stderr reader did not panic")?;
-    Ok(Output { status, stdout, stderr })
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 fn run_stellar_build(dir: &Path, verbose: bool) -> Result<()> {
@@ -480,7 +491,15 @@ pub fn deploy(
     constructor_args: &[(String, String)],
     timeout: Option<Duration>,
 ) -> Result<String> {
-    deploy_with_output(dir, wasm_override, source, network, constructor_args, timeout, false)
+    deploy_with_output(
+        dir,
+        wasm_override,
+        source,
+        network,
+        constructor_args,
+        timeout,
+        false,
+    )
 }
 
 fn deploy_with_output(
@@ -493,7 +512,14 @@ fn deploy_with_output(
     verbose: bool,
 ) -> Result<String> {
     let wasm_path = build_if_needed_with_output(dir, wasm_override, verbose)?;
-    run_stellar_deploy(&wasm_path, source, network, constructor_args, timeout, verbose)
+    run_stellar_deploy(
+        &wasm_path,
+        source,
+        network,
+        constructor_args,
+        timeout,
+        verbose,
+    )
 }
 
 fn run_stellar_upgrade(
@@ -554,7 +580,9 @@ pub fn format_dry_run_command(program: &str, args: &[String]) -> String {
 /// Minimal shell-quoting: wrap in single quotes when the value contains
 /// characters that would be interpreted by a shell.
 fn shell_quote(s: &str) -> String {
-    if s.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':')) {
+    if s.chars()
+        .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':'))
+    {
         s.to_string()
     } else {
         format!("'{}'", s.replace('\'', r"'\''"))
@@ -634,7 +662,10 @@ pub fn resolve_source_identity(
 /// stellar looks the identity up itself; with backend = "keychain" the secret
 /// is fetched from the OS keychain and handed to stellar as `--source <S...>`
 /// (issue #616, "deploy/invoke key hand-off").
-pub fn resolve_source_secret(source: &str, ctx: &soroban_forge_core::ForgeContext) -> Option<String> {
+pub fn resolve_source_secret(
+    source: &str,
+    ctx: &soroban_forge_core::ForgeContext,
+) -> Option<String> {
     let backend = soroban_forge_identity::active_backend(ctx).ok()?;
     if backend != soroban_forge_identity::SecretBackend::Keychain {
         return None;
@@ -661,7 +692,10 @@ fn source_identity_suggestion(source: &str) -> Option<String> {
     closest_identity_name(source, identities.keys().map(String::as_str))
 }
 
-fn closest_identity_name<'a>(source: &str, names: impl IntoIterator<Item = &'a str>) -> Option<String> {
+fn closest_identity_name<'a>(
+    source: &str,
+    names: impl IntoIterator<Item = &'a str>,
+) -> Option<String> {
     let mut closest: Option<(usize, &str)> = None;
     for name in names {
         let distance = levenshtein_distance(source, name);
@@ -682,7 +716,11 @@ fn levenshtein_distance(left: &str, right: &str) -> usize {
         let mut current = vec![left_index + 1];
         for (right_index, right_char) in right.iter().enumerate() {
             let replacement = previous[right_index] + usize::from(left_char != *right_char);
-            current.push((previous[right_index + 1] + 1).min(current[right_index] + 1).min(replacement));
+            current.push(
+                (previous[right_index + 1] + 1)
+                    .min(current[right_index] + 1)
+                    .min(replacement),
+            );
         }
         previous = current;
     }
@@ -714,7 +752,9 @@ pub fn is_account_funded_on(
     timeout: Option<Duration>,
 ) -> Result<bool> {
     let horizon = match network_passphrase {
-        Some(passphrase) if passphrase.contains("Future Network") => "https://horizon-futurenet.stellar.org",
+        Some(passphrase) if passphrase.contains("Future Network") => {
+            "https://horizon-futurenet.stellar.org"
+        }
         _ => "https://horizon-testnet.stellar.org",
     };
     let url = format!("{horizon}/accounts/{public_key}");
@@ -723,7 +763,9 @@ pub fn is_account_funded_on(
         Err(ureq::Error::Status(404, _)) => Ok(false),
         Err(e) => {
             log::warn!("could not query account funding status from Horizon: {e}");
-            Err(ForgeError::Other(format!("failed to check account funding status: {e}")))
+            Err(ForgeError::Other(format!(
+                "failed to check account funding status: {e}"
+            )))
         }
     }
 }
@@ -858,7 +900,10 @@ pub fn ensure_source_funded(
     };
 
     use std::io::IsTerminal;
-    let is_interactive = !ctx.quiet && !ctx.json && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let is_interactive = !ctx.quiet
+        && !ctx.json
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal();
     let passphrase = network.funding_passphrase();
 
     ensure_source_funded_with(
@@ -1062,8 +1107,7 @@ pub fn deployments_path(dir: &Path) -> PathBuf {
 pub fn lookup_recorded_contract_id(dir: &Path, name: &str, network: &str) -> Option<String> {
     let path = deployments_path(dir);
     let file = DeploymentsFile::load(&path).ok()?;
-    file.latest_contract_id(name, network)
-        .map(str::to_string)
+    file.latest_contract_id(name, network).map(str::to_string)
 }
 
 /// The `deploy` subcommand.
@@ -1188,7 +1232,8 @@ impl ForgePlugin for DeployPlugin {
                     .into(),
             )
         })?;
-        let source_for_stellar = resolve_source_secret(&source, ctx).unwrap_or_else(|| source.clone());
+        let source_for_stellar =
+            resolve_source_secret(&source, ctx).unwrap_or_else(|| source.clone());
         let upgrade_contract_id = matches.get_one::<String>("upgrade");
         let constructor_args = parse_constructor_args(
             &matches
@@ -1219,13 +1264,21 @@ impl ForgePlugin for DeployPlugin {
 
         // In keychain mode stellar gets the secret itself (#616); otherwise it
         // looks the identity up by name.
-        let source_for_stellar = resolve_source_secret(&source, ctx).unwrap_or_else(|| source.clone());
+        let source_for_stellar =
+            resolve_source_secret(&source, ctx).unwrap_or_else(|| source.clone());
 
         if dry_run {
             let wasm_path = build_if_needed(&dir, wasm_override.as_deref())?;
             let args = match upgrade_contract_id {
-                Some(contract_id) => build_upgrade_args(contract_id, &wasm_path, &source_for_stellar, &network)?,
-                None => build_deploy_args_with_constructor(&wasm_path, &source_for_stellar, &network, &constructor_args)?,
+                Some(contract_id) => {
+                    build_upgrade_args(contract_id, &wasm_path, &source_for_stellar, &network)?
+                }
+                None => build_deploy_args_with_constructor(
+                    &wasm_path,
+                    &source_for_stellar,
+                    &network,
+                    &constructor_args,
+                )?,
             };
             let command_line = format_dry_run_command("stellar", &args);
             if ctx.json {
@@ -1238,11 +1291,8 @@ impl ForgePlugin for DeployPlugin {
         }
 
         if let Some(contract_id) = upgrade_contract_id {
-            let wasm_path = build_if_needed_with_output(
-                &dir,
-                wasm_override.as_deref(),
-                ctx.verbose > 0,
-            )?;
+            let wasm_path =
+                build_if_needed_with_output(&dir, wasm_override.as_deref(), ctx.verbose > 0)?;
             run_stellar_upgrade(
                 contract_id,
                 &wasm_path,
@@ -1278,9 +1328,12 @@ impl ForgePlugin for DeployPlugin {
         if !no_record {
             let crate_name = read_crate_name(&dir).unwrap_or_else(|_| "unknown".to_string());
             let deployments_file = deployments_path(&dir);
-            if let Err(e) =
-                DeploymentsFile::record_and_save(&deployments_file, &crate_name, &network.label(), &contract_id)
-            {
+            if let Err(e) = DeploymentsFile::record_and_save(
+                &deployments_file,
+                &crate_name,
+                &network.label(),
+                &contract_id,
+            ) {
                 log::warn!("could not write deployments file: {e}");
             }
         }
@@ -1363,8 +1416,14 @@ mod tests {
         };
         let configured = NetworkArgs::resolve_with_config(None, None, None, Some(&config));
         assert_eq!(configured.network.as_deref(), Some("mainnet"));
-        assert_eq!(configured.rpc_url.as_deref(), Some("https://configured.example"));
-        assert_eq!(configured.network_passphrase.as_deref(), Some("configured passphrase"));
+        assert_eq!(
+            configured.rpc_url.as_deref(),
+            Some("https://configured.example")
+        );
+        assert_eq!(
+            configured.network_passphrase.as_deref(),
+            Some("configured passphrase")
+        );
 
         let cli = NetworkArgs::resolve_with_config(
             Some("testnet".into()),
@@ -1407,14 +1466,20 @@ mod tests {
         let incidental = format!("C{}", "A".repeat(55));
         let deployed = contract_id(7);
         let stdout = format!("ℹ️ deploying...\n{incidental}\nsuccess\n{deployed}\n");
-        assert_eq!(extract_contract_id(&stdout).as_deref(), Some(deployed.as_str()));
+        assert_eq!(
+            extract_contract_id(&stdout).as_deref(),
+            Some(deployed.as_str())
+        );
     }
 
     #[test]
     fn extracts_contract_id_from_structured_deploy_output() {
         let deployed = contract_id(8);
         let stdout = format!(r#"{{"contract_id":"{deployed}"}}"#);
-        assert_eq!(extract_contract_id(&stdout).as_deref(), Some(deployed.as_str()));
+        assert_eq!(
+            extract_contract_id(&stdout).as_deref(),
+            Some(deployed.as_str())
+        );
     }
 
     #[test]
@@ -1488,9 +1553,15 @@ mod tests {
 
         assert_eq!(args[0], "contract");
         assert_eq!(args[1], "upgrade");
-        assert!(args.windows(2).any(|pair| pair[0] == "--contract-id" && pair[1] == contract_id));
-        assert!(args.windows(2).any(|pair| pair[0] == "--source" && pair[1] == "alice"));
-        assert!(args.windows(2).any(|pair| pair[0] == "--network" && pair[1] == "testnet"));
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "--contract-id" && pair[1] == contract_id));
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "--source" && pair[1] == "alice"));
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "--network" && pair[1] == "testnet"));
     }
 
     #[test]
@@ -1503,7 +1574,14 @@ mod tests {
         ]);
         assert_eq!(
             args.iter().map(String::as_str).collect::<Vec<_>>(),
-            ["contract", "build", "--features", "experimental", "--profile", "release"]
+            [
+                "contract",
+                "build",
+                "--features",
+                "experimental",
+                "--profile",
+                "release"
+            ]
         );
     }
 
@@ -1513,8 +1591,11 @@ mod tests {
         let wasm = tmp.path().join("my_contract.wasm");
         std::fs::write(&wasm, b"\0asm").unwrap();
         let network = NetworkArgs::resolve(None, None, None);
-        let args = build_deploy_args_with_alias(&wasm, "alice", &network, Some("my_token")).unwrap();
-        assert!(args.windows(2).any(|pair| pair[0] == "--alias" && pair[1] == "my_token"));
+        let args =
+            build_deploy_args_with_alias(&wasm, "alice", &network, Some("my_token")).unwrap();
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "--alias" && pair[1] == "my_token"));
     }
 
     #[test]
@@ -1528,10 +1609,19 @@ mod tests {
             "testnet".to_string(),
         ];
         let cmd = format_dry_run_command("stellar", &args);
-        assert!(!cmd.contains("SCZANGBA5YELKNYAXSWI2YQNMN7HAIYE"), "secret must be redacted: {cmd}");
-        assert!(cmd.contains("<redacted>"), "placeholder must be present: {cmd}");
+        assert!(
+            !cmd.contains("SCZANGBA5YELKNYAXSWI2YQNMN7HAIYE"),
+            "secret must be redacted: {cmd}"
+        );
+        assert!(
+            cmd.contains("<redacted>"),
+            "placeholder must be present: {cmd}"
+        );
         assert!(cmd.contains("--network"), "network must be retained: {cmd}");
-        assert!(cmd.contains("testnet"), "network value must be retained: {cmd}");
+        assert!(
+            cmd.contains("testnet"),
+            "network value must be retained: {cmd}"
+        );
     }
 
     #[test]
@@ -1600,7 +1690,8 @@ mod tests {
         );
         assert!(futurenet_passphrase.is_testnet());
 
-        let futurenet_rpc = NetworkArgs::resolve(None, Some("https://rpc-futurenet.stellar.org".into()), None);
+        let futurenet_rpc =
+            NetworkArgs::resolve(None, Some("https://rpc-futurenet.stellar.org".into()), None);
         assert!(futurenet_rpc.is_testnet());
     }
 
@@ -1609,14 +1700,30 @@ mod tests {
         let testnet = friendbot_url("GABC", Some("Test SDF Network ; September 2015")).unwrap();
         assert_eq!(testnet, "https://friendbot.stellar.org/?addr=GABC");
 
-        let futurenet = friendbot_url("GABC", Some("Test SDF Future Network ; October 2022")).unwrap();
-        assert_eq!(futurenet, "https://friendbot-futurenet.stellar.org/?addr=GABC");
+        let futurenet =
+            friendbot_url("GABC", Some("Test SDF Future Network ; October 2022")).unwrap();
+        assert_eq!(
+            futurenet,
+            "https://friendbot-futurenet.stellar.org/?addr=GABC"
+        );
 
         // No passphrase keeps the historical testnet default for `--network testnet`.
-        assert_eq!(friendbot_url("GABC", None).unwrap(), "https://friendbot.stellar.org/?addr=GABC");
+        assert_eq!(
+            friendbot_url("GABC", None).unwrap(),
+            "https://friendbot.stellar.org/?addr=GABC"
+        );
 
-        assert_eq!(friendbot_url("GABC", Some("Public Global Stellar Network ; September 2015")), None);
-        assert_eq!(friendbot_url("GABC", Some("Standalone Network ; February 2017")), None);
+        assert_eq!(
+            friendbot_url(
+                "GABC",
+                Some("Public Global Stellar Network ; September 2015")
+            ),
+            None
+        );
+        assert_eq!(
+            friendbot_url("GABC", Some("Standalone Network ; February 2017")),
+            None
+        );
     }
 
     #[test]
@@ -1625,7 +1732,10 @@ mod tests {
         let passphrase = network.funding_passphrase().unwrap();
         assert!(passphrase.contains("Future Network"), "{passphrase}");
         let url = friendbot_url("GABC", Some(&passphrase)).unwrap();
-        assert!(url.starts_with("https://friendbot-futurenet.stellar.org/"), "{url}");
+        assert!(
+            url.starts_with("https://friendbot-futurenet.stellar.org/"),
+            "{url}"
+        );
     }
 
     #[test]
@@ -1688,8 +1798,8 @@ mod tests {
             "alice",
             "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H",
             &network,
-            true, // auto_fund = true
-            false, // non-interactive
+            true,          // auto_fund = true
+            false,         // non-interactive
             |_| Ok(false), // unfunded
             |_| {
                 funded_called = true;
@@ -1738,7 +1848,10 @@ mod tests {
             (500, "internal error"),
         ] {
             let err = classify_friendbot_error(friendbot_error(status, body)).unwrap_err();
-            assert!(err.to_string().contains("friendbot request failed"), "{err}");
+            assert!(
+                err.to_string().contains("friendbot request failed"),
+                "{err}"
+            );
         }
     }
 
@@ -1750,8 +1863,8 @@ mod tests {
             "alice",
             "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H",
             &network,
-            false, // auto_fund = false
-            false, // is_interactive = false
+            false,         // auto_fund = false
+            false,         // is_interactive = false
             |_| Ok(false), // unfunded
             |_| {
                 funded_called = true;
@@ -1761,7 +1874,10 @@ mod tests {
         assert!(res.is_err());
         assert!(!funded_called);
         let err = res.unwrap_err().to_string();
-        assert!(err.contains("pass --fund"), "expected hint to pass --fund, got: {err}");
+        assert!(
+            err.contains("pass --fund"),
+            "expected hint to pass --fund, got: {err}"
+        );
     }
 
     #[test]
@@ -1824,11 +1940,18 @@ mod tests {
             ("admin".to_string(), "GABC".to_string()),
             ("decimals".to_string(), "7".to_string()),
         ];
-        let args = build_deploy_args_with_constructor(&wasm, "alice", &network, &ctor_args).unwrap();
-        let sep = args.iter().position(|a| a == "--").expect("separator not found");
+        let args =
+            build_deploy_args_with_constructor(&wasm, "alice", &network, &ctor_args).unwrap();
+        let sep = args
+            .iter()
+            .position(|a| a == "--")
+            .expect("separator not found");
         assert!(args[sep + 1..].contains(&"--admin".to_string()), "{args:?}");
         assert!(args[sep + 1..].contains(&"GABC".to_string()), "{args:?}");
-        assert!(args[sep + 1..].contains(&"--decimals".to_string()), "{args:?}");
+        assert!(
+            args[sep + 1..].contains(&"--decimals".to_string()),
+            "{args:?}"
+        );
         assert!(args[sep + 1..].contains(&"7".to_string()), "{args:?}");
     }
 
@@ -1875,7 +1998,13 @@ mod tests {
     fn deployments_file_round_trips() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("deployments.json");
-        DeploymentsFile::record_and_save(&path, "my_token", "testnet", "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap();
+        DeploymentsFile::record_and_save(
+            &path,
+            "my_token",
+            "testnet",
+            "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        )
+        .unwrap();
         let file = DeploymentsFile::load(&path).unwrap();
         assert_eq!(
             file.latest_contract_id("my_token", "testnet"),
@@ -1887,8 +2016,20 @@ mod tests {
     fn deployments_file_records_newest_last() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("deployments.json");
-        DeploymentsFile::record_and_save(&path, "my_token", "testnet", "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap();
-        DeploymentsFile::record_and_save(&path, "my_token", "testnet", "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB").unwrap();
+        DeploymentsFile::record_and_save(
+            &path,
+            "my_token",
+            "testnet",
+            "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        )
+        .unwrap();
+        DeploymentsFile::record_and_save(
+            &path,
+            "my_token",
+            "testnet",
+            "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        )
+        .unwrap();
         let file = DeploymentsFile::load(&path).unwrap();
         assert_eq!(
             file.latest_contract_id("my_token", "testnet"),
@@ -1907,8 +2048,20 @@ mod tests {
     fn deployments_file_different_networks_are_separate() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("deployments.json");
-        DeploymentsFile::record_and_save(&path, "my_token", "testnet", "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap();
-        DeploymentsFile::record_and_save(&path, "my_token", "mainnet", "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB").unwrap();
+        DeploymentsFile::record_and_save(
+            &path,
+            "my_token",
+            "testnet",
+            "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        )
+        .unwrap();
+        DeploymentsFile::record_and_save(
+            &path,
+            "my_token",
+            "mainnet",
+            "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        )
+        .unwrap();
         let file = DeploymentsFile::load(&path).unwrap();
         assert_eq!(
             file.latest_contract_id("my_token", "testnet"),
@@ -1928,7 +2081,8 @@ mod tests {
             "my_token",
             "testnet",
             "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(
             lookup_recorded_contract_id(tmp.path(), "my_token", "testnet"),
             Some("CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_string())

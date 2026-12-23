@@ -8,7 +8,10 @@ fn completions_powershell_generates_output() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(!stdout.trim().is_empty(), "expected PowerShell completion script");
+    assert!(
+        !stdout.trim().is_empty(),
+        "expected PowerShell completion script"
+    );
     assert!(stdout.contains("soroban-forge"), "{stdout}");
 }
 

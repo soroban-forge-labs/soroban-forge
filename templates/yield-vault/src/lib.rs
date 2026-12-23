@@ -57,17 +57,9 @@ fn write_shares(env: &Env, account: &Address, shares: i128) {
 
 /// Compute `(amount * numerator) / denominator` with checked arithmetic so
 /// large vault balances cannot overflow before the division.
-fn checked_mul_div(
-    amount: i128,
-    numerator: i128,
-    denominator: i128,
-) -> Result<i128, VaultError> {
-    let product = amount
-        .checked_mul(numerator)
-        .ok_or(VaultError::Overflow)?;
-    product
-        .checked_div(denominator)
-        .ok_or(VaultError::Overflow)
+fn checked_mul_div(amount: i128, numerator: i128, denominator: i128) -> Result<i128, VaultError> {
+    let product = amount.checked_mul(numerator).ok_or(VaultError::Overflow)?;
+    product.checked_div(denominator).ok_or(VaultError::Overflow)
 }
 
 #[contract]
@@ -240,7 +232,9 @@ impl YieldVaultContract {
         let new_total_assets = Self::total_assets(env.clone()) - assets;
 
         if new_user_shares == 0 {
-            env.storage().persistent().remove(&DataKey::Shares(from.clone()));
+            env.storage()
+                .persistent()
+                .remove(&DataKey::Shares(from.clone()));
         } else {
             write_shares(&env, &from, new_user_shares);
         }
@@ -317,7 +311,12 @@ impl YieldVaultContract {
     }
 
     /// Allow `spender` to transfer up to `amount` of the caller's shares.
-    pub fn approve(env: Env, from: Address, spender: Address, amount: i128) -> Result<(), VaultError> {
+    pub fn approve(
+        env: Env,
+        from: Address,
+        spender: Address,
+        amount: i128,
+    ) -> Result<(), VaultError> {
         from.require_auth();
         if amount < 0 {
             return Err(VaultError::ZeroAmount);
@@ -382,7 +381,9 @@ impl YieldVaultContract {
 
     fn write_shares(env: &Env, account: &Address, amount: i128) {
         if amount == 0 {
-            env.storage().persistent().remove(&DataKey::Shares(account.clone()));
+            env.storage()
+                .persistent()
+                .remove(&DataKey::Shares(account.clone()));
         } else {
             env.storage()
                 .persistent()

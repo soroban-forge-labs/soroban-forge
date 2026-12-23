@@ -231,10 +231,7 @@ pub fn template_catalog() -> Vec<TemplateInfo> {
     available_templates()
         .into_iter()
         .map(|name| {
-            let manifest = bundled_manifest(name)
-                .ok()
-                .flatten()
-                .unwrap_or_default();
+            let manifest = bundled_manifest(name).ok().flatten().unwrap_or_default();
             TemplateInfo {
                 name,
                 description: template_description(name)
@@ -503,9 +500,8 @@ pub fn generate(template: &str, dest: &Path, vars: &Vars, force: bool) -> Result
 /// checks below.
 fn compose_partials(template: &str, dest: &Path, vars: &Vars) -> Result<()> {
     let template_dir = TEMPLATES.get_dir(template);
-    let template_has = |rel: &str| {
-        template_dir.is_some_and(|d| d.get_file(format!("{template}/{rel}")).is_some())
-    };
+    let template_has =
+        |rel: &str| template_dir.is_some_and(|d| d.get_file(format!("{template}/{rel}")).is_some());
 
     for rel in [".gitignore", "rust-toolchain.toml"] {
         if template_has(rel) {
@@ -514,9 +510,9 @@ fn compose_partials(template: &str, dest: &Path, vars: &Vars) -> Result<()> {
         let Some(partial) = TEMPLATES.get_file(format!("{PARTIALS_DIR}/{rel}")) else {
             continue;
         };
-        let contents = partial.contents_utf8().ok_or_else(|| {
-            ForgeError::Template(format!("partial {rel} is not UTF-8"))
-        })?;
+        let contents = partial
+            .contents_utf8()
+            .ok_or_else(|| ForgeError::Template(format!("partial {rel} is not UTF-8")))?;
         let out_path = dest.join(rel);
         std::fs::write(&out_path, render_str(contents, vars))
             .map_err(ForgeError::io(format!("writing {}", out_path.display())))?;
@@ -532,7 +528,9 @@ fn compose_partials(template: &str, dest: &Path, vars: &Vars) -> Result<()> {
                 .get_file(format!("{PARTIALS_DIR}/release-profile.toml"))
                 .and_then(|f| f.contents_utf8())
                 .ok_or_else(|| {
-                    ForgeError::Template("partial release-profile.toml is missing or not UTF-8".into())
+                    ForgeError::Template(
+                        "partial release-profile.toml is missing or not UTF-8".into(),
+                    )
                 })?;
             let patched = rendered.replace(RELEASE_PROFILE_MARKER, partial);
             std::fs::write(&cargo_toml, patched)
@@ -758,9 +756,7 @@ fn generate_from_url_with_git(
 
     let output = run_git_clone(url, &clone_dest).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            ForgeError::ToolMissing(
-                "git — install git to use --from with remote templates".into(),
-            )
+            ForgeError::ToolMissing("git — install git to use --from with remote templates".into())
         } else {
             ForgeError::io("running `git clone`")(e)
         }
@@ -1013,19 +1009,24 @@ fn write_license_file(dest: &Path, license_id: &str, author: &str, force: bool) 
 /// Write `.devcontainer/{devcontainer.json,Dockerfile}` into `dest` and
 /// document it in the generated `README.md`. Respects `force` the same way
 /// `write_pre_commit_config` does.
-fn write_devcontainer(dest: &Path, vars: &Vars, force: bool, image_tag: Option<&str>) -> Result<()> {
+fn write_devcontainer(
+    dest: &Path,
+    vars: &Vars,
+    force: bool,
+    image_tag: Option<&str>,
+) -> Result<()> {
     let dir = dest.join(".devcontainer");
     let json_path = dir.join("devcontainer.json");
     let dockerfile_path = dir.join("Dockerfile");
     if !force && (json_path.exists() || dockerfile_path.exists()) {
         return Err(ForgeError::AlreadyExists(dir));
     }
-    std::fs::create_dir_all(&dir)
-        .map_err(ForgeError::io(format!("creating {}", dir.display())))?;
+    std::fs::create_dir_all(&dir).map_err(ForgeError::io(format!("creating {}", dir.display())))?;
     std::fs::write(&json_path, render_str(&devcontainer_json_template(), vars))
         .map_err(ForgeError::io(format!("writing {}", json_path.display())))?;
-    std::fs::write(&dockerfile_path, devcontainer_dockerfile(image_tag))
-        .map_err(ForgeError::io(format!("writing {}", dockerfile_path.display())))?;
+    std::fs::write(&dockerfile_path, devcontainer_dockerfile(image_tag)).map_err(
+        ForgeError::io(format!("writing {}", dockerfile_path.display())),
+    )?;
 
     // Document it in the generated README, when the template has one.
     let readme_path = dest.join("README.md");
@@ -1476,7 +1477,9 @@ impl ForgePlugin for ScaffoldPlugin {
         }
 
         if matches.get_flag("devcontainer") {
-            let image_tag = matches.get_one::<String>("devcontainer-image").map(String::as_str);
+            let image_tag = matches
+                .get_one::<String>("devcontainer-image")
+                .map(String::as_str);
             write_devcontainer(&dest, &vars, force, image_tag)?;
         }
 
@@ -1501,7 +1504,9 @@ impl ForgePlugin for ScaffoldPlugin {
                 }
             }
             if matches.get_flag("devcontainer") {
-                println!("  Reopen in Container             # or: devcontainer up (Codespaces-ready)");
+                println!(
+                    "  Reopen in Container             # or: devcontainer up (Codespaces-ready)"
+                );
             }
         }
         Ok(())
@@ -1853,15 +1858,15 @@ default = "MYT"
         assert!(manifest.contains("[profile.release]"));
         assert!(manifest.contains("[profile.release-with-logs]"));
         assert!(manifest.contains("lto = true"));
-        assert!(!manifest.contains("soroban-forge:partial"), "marker leaked into output");
+        assert!(
+            !manifest.contains("soroban-forge:partial"),
+            "marker leaked into output"
+        );
     }
 
     #[test]
     fn member_manifest_strips_the_release_profile_marker() {
-        let rendered = format!(
-            "[package]\nname = \"demo\"\n\n{}",
-            RELEASE_PROFILE_MARKER
-        );
+        let rendered = format!("[package]\nname = \"demo\"\n\n{}", RELEASE_PROFILE_MARKER);
         let out = member_manifest(&rendered);
         assert!(!out.contains("soroban-forge:partial"));
         assert!(!out.contains("[profile"));

@@ -11,12 +11,18 @@ use soroban_sdk::{token::StellarAssetClient, token::TokenClient, Address, Env};
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -29,7 +35,6 @@ fn all_events(
     }
     out
 }
-
 
 struct Tok<'a> {
     address: Address,
@@ -144,7 +149,12 @@ fn wrap_overflowing_total_supply_returns_overflow_error() {
     assert_eq!(contract.total_supply(), i128::MAX);
 
     let result = contract.try_wrap(&bob, &1);
-    assert_eq!(result, Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32))));
+    assert_eq!(
+        result,
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::Overflow as u32
+        )))
+    );
     assert_eq!(contract.total_supply(), i128::MAX);
     assert_eq!(contract.balance_of(&bob), 0);
 }
@@ -168,7 +178,12 @@ fn wrap_overflowing_balance_returns_overflow_error() {
 
     token.admin.mint(&bob, &(i128::MAX - 1));
     let result = contract.try_wrap(&bob, &(i128::MAX - 1));
-    assert_eq!(result, Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32))));
+    assert_eq!(
+        result,
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::Overflow as u32
+        )))
+    );
     assert_eq!(contract.balance_of(&bob), 1);
 }
 
@@ -328,9 +343,18 @@ fn wrap_and_unwrap_publish_underlying_transfer_events() {
     assert_eq!(contract_id, token.address);
     assert_eq!(
         topics.slice(0..3),
-        (symbol_short!("transfer"), alice.clone(), contract.address.clone()).into_val(&env)
+        (
+            symbol_short!("transfer"),
+            alice.clone(),
+            contract.address.clone()
+        )
+            .into_val(&env)
     );
-    assert_eq!(<i128 as soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>::try_from_val(&env, &data).unwrap(), 400);
+    assert_eq!(
+        <i128 as soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>::try_from_val(&env, &data)
+            .unwrap(),
+        400
+    );
 
     contract.unwrap(&alice, &150);
     // The SAC adds the asset name as a fourth topic, so compare the first three.
@@ -338,11 +362,19 @@ fn wrap_and_unwrap_publish_underlying_transfer_events() {
     assert_eq!(contract_id, token.address);
     assert_eq!(
         topics.slice(0..3),
-        (symbol_short!("transfer"), contract.address.clone(), alice.clone()).into_val(&env)
+        (
+            symbol_short!("transfer"),
+            contract.address.clone(),
+            alice.clone()
+        )
+            .into_val(&env)
     );
-    assert_eq!(<i128 as soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>::try_from_val(&env, &data).unwrap(), 150);
+    assert_eq!(
+        <i128 as soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>::try_from_val(&env, &data)
+            .unwrap(),
+        150
+    );
 }
-
 
 /// Authorization tests (#1007).
 mod auth_tests {

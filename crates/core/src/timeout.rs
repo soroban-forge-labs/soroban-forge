@@ -113,14 +113,20 @@ mod tests {
     #[test]
     fn parse_rejects_zero_with_clear_error() {
         let err = parse_timeout_secs("0").unwrap_err().to_string();
-        assert!(err.contains("--timeout") && err.contains("greater than 0"), "{err}");
+        assert!(
+            err.contains("--timeout") && err.contains("greater than 0"),
+            "{err}"
+        );
     }
 
     #[test]
     fn parse_rejects_non_numeric_with_clear_error() {
         for bad in ["abc", "-5", "1.5", ""] {
             let err = parse_timeout_secs(bad).unwrap_err().to_string();
-            assert!(err.contains("--timeout") && err.contains("not a valid number"), "{bad}: {err}");
+            assert!(
+                err.contains("--timeout") && err.contains("not a valid number"),
+                "{bad}: {err}"
+            );
         }
     }
 
@@ -134,7 +140,11 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
-        assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
     }
 
     #[cfg(unix)]
@@ -147,7 +157,11 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
-        assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
     }
 
     #[cfg(unix)]

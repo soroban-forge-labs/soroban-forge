@@ -372,7 +372,10 @@ fn path_str(path: &Path) -> Result<&str> {
 /// Deliberately duplicated from `deploy` rather than shared: modules depend
 /// only on `soroban-forge-core`, never on each other.
 fn stream_command(command: &mut std::process::Command) -> std::io::Result<Output> {
-    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
     let mut stdout = child.stdout.take().expect("stdout was piped");
     let mut stderr = child.stderr.take().expect("stderr was piped");
     let stdout_reader = std::thread::spawn(move || {
@@ -560,7 +563,11 @@ impl OptimizeReport {
 
     /// Attach a comparison against a baseline report's `after_bytes`.
     pub fn compared_to(mut self, baseline: &str, baseline_after_bytes: u64) -> Self {
-        self.comparison = Some(Comparison::new(baseline, baseline_after_bytes, self.after_bytes));
+        self.comparison = Some(Comparison::new(
+            baseline,
+            baseline_after_bytes,
+            self.after_bytes,
+        ));
         self
     }
 
@@ -682,7 +689,10 @@ pub fn json_value(report: &OptimizeReport) -> serde_json::Value {
         Err(e) => return serde_json::json!({ "error": e.to_string() }),
     };
     if let Some(object) = value.as_object_mut() {
-        object.insert("percent_saved".into(), serde_json::json!(report.percent_saved()));
+        object.insert(
+            "percent_saved".into(),
+            serde_json::json!(report.percent_saved()),
+        );
         if let (Some(comparison), Some(serde_json::Value::Object(c))) =
             (&report.comparison, object.get_mut("comparison"))
         {
@@ -743,8 +753,10 @@ pub fn parse_baseline(raw: &str) -> std::result::Result<Vec<BaselineEntry>, Stri
 
 /// Read and parse a baseline report from disk.
 pub fn load_baseline(path: &Path) -> Result<Vec<BaselineEntry>> {
-    let raw = std::fs::read_to_string(path)
-        .map_err(ForgeError::io(format!("reading baseline {}", path.display())))?;
+    let raw = std::fs::read_to_string(path).map_err(ForgeError::io(format!(
+        "reading baseline {}",
+        path.display()
+    )))?;
     parse_baseline(&raw).map_err(|message| ForgeError::Config {
         path: path.to_path_buf(),
         message,
@@ -1112,7 +1124,8 @@ impl ForgePlugin for OptimizePlugin {
                     Some(config) => Some(config),
                     None => {
                         return Err(ForgeError::Other(
-                            "--check requires --max-size or a forge.toml [optimize] max-size".into(),
+                            "--check requires --max-size or a forge.toml [optimize] max-size"
+                                .into(),
                         ));
                     }
                 }
@@ -1742,8 +1755,7 @@ mod tests {
             1000,
             750,
         );
-        let parsed: serde_json::Value =
-            serde_json::from_str(&json_report(&optimized)).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&json_report(&optimized)).unwrap();
         assert_eq!(parsed["status"], "optimized");
 
         let minimal = OptimizeReport::new(
@@ -1767,8 +1779,12 @@ mod tests {
         );
         assert_eq!(report_output(&report, false, true), None);
         assert_eq!(report_output(&report, true, true), None);
-        assert!(report_output(&report, false, false).unwrap().contains("25.0%"));
-        assert!(report_output(&report, true, false).unwrap().contains("percent_saved"));
+        assert!(report_output(&report, false, false)
+            .unwrap()
+            .contains("25.0%"));
+        assert!(report_output(&report, true, false)
+            .unwrap()
+            .contains("percent_saved"));
     }
 
     #[test]
@@ -1795,7 +1811,10 @@ mod tests {
     #[test]
     fn version_gate_rejects_missing_binary() {
         let err = check_stellar_cli(None).unwrap_err();
-        assert_eq!(err.exit_code(), soroban_forge_core::error::ExitCode::ToolMissing);
+        assert_eq!(
+            err.exit_code(),
+            soroban_forge_core::error::ExitCode::ToolMissing
+        );
         let rendered = err.to_string();
         assert!(rendered.contains("stellar-cli"), "{rendered}");
         assert!(rendered.contains("soroban-forge doctor"), "{rendered}");
@@ -1804,7 +1823,10 @@ mod tests {
     #[test]
     fn version_gate_rejects_too_old_version() {
         let err = check_stellar_cli(Some("stellar-cli 20.3.0")).unwrap_err();
-        assert_eq!(err.exit_code(), soroban_forge_core::error::ExitCode::ToolMissing);
+        assert_eq!(
+            err.exit_code(),
+            soroban_forge_core::error::ExitCode::ToolMissing
+        );
         let rendered = err.to_string();
         assert!(rendered.contains("20.3.0"), "{rendered}");
         assert!(rendered.contains("too old"), "{rendered}");
@@ -1829,7 +1851,10 @@ mod tests {
             let rendered = err.to_string();
             assert!(rendered.contains("known-broken"), "{broken}: {rendered}");
             assert!(rendered.contains(recommended), "{broken}: {rendered}");
-            assert!(rendered.contains("soroban-forge doctor"), "{broken}: {rendered}");
+            assert!(
+                rendered.contains("soroban-forge doctor"),
+                "{broken}: {rendered}"
+            );
         }
     }
 
@@ -1858,7 +1883,10 @@ mod tests {
             "exit status: 1",
             b"error: failed to parse wasm: unexpected end-of-file\n",
         );
-        assert!(message.contains("stellar contract optimize failed"), "{message}");
+        assert!(
+            message.contains("stellar contract optimize failed"),
+            "{message}"
+        );
         assert!(message.contains("exit status: 1"), "{message}");
         assert!(
             message.contains("failed to parse wasm: unexpected end-of-file"),
@@ -1901,7 +1929,10 @@ mod tests {
         assert!((comparison.delta_percent() - (-50.0 / 750.0 * 100.0)).abs() < 1e-9);
 
         let text = format_report(&compared);
-        assert!(text.contains("vs baseline 750 bytes: -50 bytes (-6.7%, smaller)"), "{text}");
+        assert!(
+            text.contains("vs baseline 750 bytes: -50 bytes (-6.7%, smaller)"),
+            "{text}"
+        );
         assert!(text.contains("report.json"), "{text}");
 
         let json: serde_json::Value = serde_json::from_str(&json_report(&compared)).unwrap();
@@ -1936,7 +1967,8 @@ mod tests {
 
     #[test]
     fn reports_without_comparison_omit_the_field() {
-        let json: serde_json::Value = serde_json::from_str(&json_report(&report(1000, 750))).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&json_report(&report(1000, 750))).unwrap();
         assert!(json.get("comparison").is_none(), "{json}");
         assert!(json.get("contract").is_none(), "{json}");
     }
@@ -1955,7 +1987,9 @@ mod tests {
 
     #[test]
     fn parse_baseline_rejects_non_reports() {
-        assert!(parse_baseline("not json").unwrap_err().contains("not valid JSON"));
+        assert!(parse_baseline("not json")
+            .unwrap_err()
+            .contains("not valid JSON"));
         assert!(parse_baseline(r#"{"size": 3}"#)
             .unwrap_err()
             .contains("optimize --json"));
@@ -1971,7 +2005,9 @@ mod tests {
         let err = load_baseline(&path).unwrap_err().to_string();
         assert!(err.contains("report.json"), "{err}");
 
-        let missing = load_baseline(&tmp.path().join("nope.json")).unwrap_err().to_string();
+        let missing = load_baseline(&tmp.path().join("nope.json"))
+            .unwrap_err()
+            .to_string();
         assert!(missing.contains("nope.json"), "{missing}");
     }
 
@@ -1991,14 +2027,25 @@ mod tests {
         ];
 
         let by_contract = report(1000, 650).with_contract("amm");
-        assert_eq!(select_baseline(&entries, &by_contract).unwrap().after_bytes, 1200);
+        assert_eq!(
+            select_baseline(&entries, &by_contract).unwrap().after_bytes,
+            1200
+        );
 
         // No contract tag (single run) — falls back to the wasm file name,
         // which survives the report being saved from a different checkout.
         let by_wasm = report(1000, 650);
-        assert_eq!(select_baseline(&entries, &by_wasm).unwrap().after_bytes, 700);
+        assert_eq!(
+            select_baseline(&entries, &by_wasm).unwrap().after_bytes,
+            700
+        );
 
-        let unknown = OptimizeReport::new(Path::new("x/other.wasm"), Path::new("x/other.optimized.wasm"), 10, 9);
+        let unknown = OptimizeReport::new(
+            Path::new("x/other.wasm"),
+            Path::new("x/other.optimized.wasm"),
+            10,
+            9,
+        );
         assert!(select_baseline(&entries, &unknown).is_none());
 
         // A single-entry baseline is used even if the file name differs.
@@ -2028,8 +2075,14 @@ mod tests {
             &root.join("Cargo.toml"),
             "[workspace]\nresolver = \"2\"\nmembers = [\"contracts/*\", \"crates/helpers\"]\n",
         );
-        write(&root.join("contracts/token/Cargo.toml"), &contract_manifest("my-token"));
-        write(&root.join("contracts/pool/Cargo.toml"), &contract_manifest("pool"));
+        write(
+            &root.join("contracts/token/Cargo.toml"),
+            &contract_manifest("my-token"),
+        );
+        write(
+            &root.join("contracts/pool/Cargo.toml"),
+            &contract_manifest("pool"),
+        );
         // A plain library crate in the workspace is not a contract.
         write(
             &root.join("crates/helpers/Cargo.toml"),
@@ -2127,8 +2180,14 @@ mod tests {
 
         let text = format_all(&outcomes);
         assert!(text.contains("[pool] optimized"), "{text}");
-        assert!(text.contains("[my_token] failed: no release build found"), "{text}");
-        assert!(text.contains("2 contract(s): 1 optimized, 1 failed"), "{text}");
+        assert!(
+            text.contains("[my_token] failed: no release build found"),
+            "{text}"
+        );
+        assert!(
+            text.contains("2 contract(s): 1 optimized, 1 failed"),
+            "{text}"
+        );
     }
 
     #[test]

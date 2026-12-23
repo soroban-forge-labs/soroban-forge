@@ -21,7 +21,10 @@
 
 #![no_std]
 
-use soroban_sdk::{contracterror, contract, contractevent, contractimpl, contracttype, token, Address, Env, Vec, panic_with_error};
+use soroban_sdk::{
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
+    Address, Env, Vec,
+};
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -37,7 +40,6 @@ pub enum Error {
     NothingToRelease = 8,
     Overflow = 9,
 }
-
 
 /// 1 day in ledgers, assuming 5 seconds per ledger.
 pub const DAY_IN_LEDGERS: u32 = 17_280;
@@ -82,7 +84,8 @@ pub struct Released {
 }
 
 fn checked_add(env: &Env, a: i128, b: i128) -> i128 {
-    a.checked_add(b).unwrap_or_else(|| panic_with_error!(env, Error::Overflow))
+    a.checked_add(b)
+        .unwrap_or_else(|| panic_with_error!(env, Error::Overflow))
 }
 
 /// Computes `a * b / c` without overflowing the intermediate product.
@@ -149,22 +152,14 @@ impl PaymentSplitterContract {
                 panic_with_error!(&env, Error::ShareMustBePositive);
             }
             let shares_key = DataKey::Shares(payee.clone());
-            if env
-                .storage()
-                .persistent()
-                .has(&shares_key)
-            {
+            if env.storage().persistent().has(&shares_key) {
                 panic_with_error!(&env, Error::DuplicatePayee);
             }
-            env.storage()
-                .persistent()
-                .set(&shares_key, &share);
+            env.storage().persistent().set(&shares_key, &share);
             extend_persistent_ttl(&env, &shares_key);
 
             let released_key = DataKey::Released(payee);
-            env.storage()
-                .persistent()
-                .set(&released_key, &0_i128);
+            env.storage().persistent().set(&released_key, &0_i128);
             extend_persistent_ttl(&env, &released_key);
 
             total_shares = total_shares
@@ -206,9 +201,10 @@ impl PaymentSplitterContract {
             .instance()
             .get(&DataKey::TotalReceived)
             .unwrap();
-        env.storage()
-            .instance()
-            .set(&DataKey::TotalReceived, &checked_add(&env, received, amount));
+        env.storage().instance().set(
+            &DataKey::TotalReceived,
+            &checked_add(&env, received, amount),
+        );
         extend_instance_ttl(&env);
 
         Deposited { from, amount }.publish(&env);
@@ -267,9 +263,10 @@ impl PaymentSplitterContract {
         extend_persistent_ttl(&env, &released_key);
 
         let total_released: i128 = Self::total_released(env.clone());
-        env.storage()
-            .instance()
-            .set(&DataKey::TotalReleased, &checked_add(&env, total_released, amount));
+        env.storage().instance().set(
+            &DataKey::TotalReleased,
+            &checked_add(&env, total_released, amount),
+        );
         extend_instance_ttl(&env);
 
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
