@@ -69,8 +69,20 @@ fn main() {
     {
         use clap_complete::{generate, shells};
 
-        let shell_arg = raw_args.get(2).map(String::as_str).unwrap_or("");
         let mut cmd = soroban_forge_core::cli::build_command(&plugins);
+        // A missing shell is a usage error, not an unknown shell: show the
+        // completions usage (which lists the supported shells) instead of
+        // falling through to `unknown shell ```.
+        let Some(shell_arg) = raw_args.get(2).map(String::as_str) else {
+            if let Some(completions) = cmd.find_subcommand_mut("completions") {
+                let _ = completions.write_help(&mut std::io::stderr());
+                eprintln!();
+            } else {
+                eprintln!("Usage: soroban-forge completions <SHELL>");
+                eprintln!("Supported shells: bash, zsh, fish, powershell");
+            }
+            std::process::exit(2);
+        };
         let mut stdout = std::io::stdout();
         match shell_arg {
             "bash" => generate(shells::Bash, &mut cmd, "soroban-forge", &mut stdout),
