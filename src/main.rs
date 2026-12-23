@@ -114,11 +114,13 @@ fn main() {
     // As with `completions`, global flags may come first
     // (`--color never man`).
     if shortcut_index(&raw_args, "man").is_some() {
-        let out_dir = raw_args
-            .windows(2)
-            .find(|w| w[0] == "--out-dir")
-            .map(|w| w[1].as_str())
-            .unwrap_or(".");
+        let cmd = soroban_forge_core::cli::build_command(&plugins);
+        let matches = cmd.clone().get_matches_from(&raw_args);
+        let out_dir = matches
+            .subcommand_matches("man")
+            .expect("man subcommand was selected")
+            .get_one::<String>("out-dir")
+            .expect("man output directory has a default");
 
         let out_path = std::path::Path::new(out_dir);
         if !out_path.exists() {
@@ -128,7 +130,6 @@ fn main() {
             }
         }
 
-        let cmd = soroban_forge_core::cli::build_command(&plugins);
         generate_man_pages(&cmd, out_path);
         return;
     }
