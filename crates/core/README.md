@@ -55,7 +55,9 @@ Adding a new module = new crate implementing `ForgePlugin` + one line in
   interface`, bindings generation) and the fixed 5 s connectivity check in
   `doctor` do not use it.
 - `soroban-forge completions <shell>` accepts `bash`, `zsh`, `fish` and
-  `powershell`.
+  `powershell`. Global flags may precede `completions` and `man`
+  (e.g. `soroban-forge -q completions bash`,
+  `soroban-forge --color never man`).
 
 ## Tests
 
