@@ -728,119 +728,10 @@ pub fn is_account_funded_on(
     }
 }
 
-fn friendbot_host_for(passphrase: &str) -> Option<&'static str> {
-    if passphrase.contains("Public Global Stellar Network") {
-        None
-    } else if passphrase.contains("Future Network") {
-        Some("https://friendbot-futurenet.stellar.org")
-    } else if passphrase.contains("Test SDF Network") {
-        Some("https://friendbot.stellar.org")
-    } else {
-        None
-    }
-}
-
-/// Friendbot endpoint for `public_key` on the network identified by
-/// `network_passphrase`. `None` keeps the historical testnet default.
-pub fn friendbot_url(public_key: &str, network_passphrase: Option<&str>) -> Option<String> {
-    let host = match network_passphrase {
-        Some(passphrase) => friendbot_host_for(passphrase)?,
-        None => "https://friendbot.stellar.org",
-    };
-    Some(format!("{host}/?addr={public_key}"))
-}
-
-/// What friendbot did with a funding request that did not fail.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FundingOutcome {
-    /// Friendbot funded the account. Holds the native balance it reported,
-    /// or `None` when its response carried no readable balance.
-    Funded(Option<String>),
-    /// The account already existed, so there was nothing to fund.
-    AlreadyFunded,
-}
-
-/// Whether a friendbot error body says the account already exists.
-///
-/// Covers friendbot's own "already funded" detail as well as the Horizon
-/// `op_already_exists` / `createAccountAlreadyExist` result it can relay.
-fn is_already_funded_body(body: &str) -> bool {
-    let body = body.to_ascii_lowercase();
-    [
-        "already funded",
-        "already been funded",
-        "already exists",
-        "op_already_exists",
-        "createaccountalreadyexist",
-    ]
-    .iter()
-    .any(|marker| body.contains(marker))
-}
-
-/// Separate friendbot's "already funded" 400 from a genuine failure.
-fn classify_friendbot_error(error: ureq::Error) -> Result<FundingOutcome> {
-    let message = error.to_string();
-    if let ureq::Error::Status(400, response) = error {
-        let body = response.into_string().unwrap_or_default();
-        if is_already_funded_body(&body) {
-            return Ok(FundingOutcome::AlreadyFunded);
-        }
-    }
-    Err(ForgeError::Other(format!(
-        "friendbot request failed: {message}\n  hint: check your network connection"
-    )))
-}
-
-/// Fund `public_key` on testnet or futurenet via the matching friendbot.
-///
-/// An account friendbot already funded is [`FundingOutcome::AlreadyFunded`],
-/// not an error.
-pub fn fund_via_friendbot(
-    public_key: &str,
-    network_passphrase: Option<&str>,
-    timeout: Option<Duration>,
-) -> Result<FundingOutcome> {
-    if let Some(passphrase) = network_passphrase {
-        if passphrase.contains("Public Global Stellar Network") {
-            return Err(ForgeError::InvalidArgument(
-                "friendbot funding is only available on testnet/futurenet, not mainnet".into(),
-            ));
-        }
-    }
-
-    let Some(url) = friendbot_url(public_key, network_passphrase) else {
-        return Err(ForgeError::InvalidArgument(format!(
-            "no friendbot is known for the network passphrase {network_passphrase:?}; \
-             friendbot funding supports testnet and futurenet only"
-        )));
-    };
-    log::debug!("requesting friendbot funding for {public_key}: {url}");
-    let response = match http_get(&url, timeout) {
-        Ok(response) => response,
-        Err(e) => return classify_friendbot_error(e),
-    };
-
-    let body = response
-        .into_string()
-        .map_err(|e| ForgeError::io("reading friendbot response")(e))?;
-
-    Ok(FundingOutcome::Funded(parse_friendbot_balance(&body)))
-}
-
-/// The native balance in a friendbot response body, if it reports one.
-///
-/// Returns `None` for an unparseable body or one without a native balance,
-/// rather than inventing a figure.
-fn parse_friendbot_balance(body: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(body).ok()?;
-    v.get("balances")?
-        .as_array()?
-        .iter()
-        .find(|item| item.get("asset_type").and_then(|t| t.as_str()) == Some("native"))?
-        .get("balance")?
-        .as_str()
-        .map(String::from)
-}
+/// Friendbot funding is shared with the identity crate (#885): deploy calls
+/// [`soroban_forge_identity::fund_friendbot`] instead of carrying its own
+/// friendbot client, so network detection and response parsing cannot drift.
+pub use soroban_forge_identity::FundingOutcome;
 
 /// Ensure `source` is funded on testnet, prompting or using `--fund`.
 pub fn ensure_source_funded(
@@ -868,7 +759,13 @@ pub fn ensure_source_funded(
         auto_fund,
         is_interactive,
         |pk| is_account_funded_on(pk, passphrase.as_deref(), ctx.timeout()),
-        |pk| fund_via_friendbot(pk, passphrase.as_deref(), ctx.timeout()),
+        |pk| {
+            soroban_forge_identity::fund_friendbot(
+                pk,
+                Some(passphrase.as_deref().unwrap_or("Test SDF Network ; September 2015")),
+                ctx.timeout(),
+            )
+        },
     )
 }
 
@@ -917,13 +814,10 @@ where
 
 fn log_funding(source: &str, pubkey: &str, outcome: &FundingOutcome) {
     match outcome {
-        FundingOutcome::Funded(Some(balance)) => {
-            log::info!("funded `{source}` ({pubkey}) via friendbot: {balance} XLM")
+        FundingOutcome::Funded { balance_xlm } => {
+            log::info!("funded `{source}` ({pubkey}) via friendbot: {balance_xlm} XLM")
         }
-        FundingOutcome::Funded(None) => {
-            log::info!("funded `{source}` ({pubkey}) via friendbot (balance unknown)")
-        }
-        FundingOutcome::AlreadyFunded => {
+        FundingOutcome::AlreadyFunded { .. } => {
             log::info!("`{source}` ({pubkey}) was already funded by friendbot; continuing")
         }
     }
@@ -1605,26 +1499,11 @@ mod tests {
     }
 
     #[test]
-    fn friendbot_url_is_chosen_per_passphrase() {
-        let testnet = friendbot_url("GABC", Some("Test SDF Network ; September 2015")).unwrap();
-        assert_eq!(testnet, "https://friendbot.stellar.org/?addr=GABC");
-
-        let futurenet = friendbot_url("GABC", Some("Test SDF Future Network ; October 2022")).unwrap();
-        assert_eq!(futurenet, "https://friendbot-futurenet.stellar.org/?addr=GABC");
-
-        // No passphrase keeps the historical testnet default for `--network testnet`.
-        assert_eq!(friendbot_url("GABC", None).unwrap(), "https://friendbot.stellar.org/?addr=GABC");
-
-        assert_eq!(friendbot_url("GABC", Some("Public Global Stellar Network ; September 2015")), None);
-        assert_eq!(friendbot_url("GABC", Some("Standalone Network ; February 2017")), None);
-    }
-
-    #[test]
     fn named_futurenet_network_selects_the_futurenet_friendbot_passphrase() {
         let network = NetworkArgs::resolve(Some("futurenet".into()), None, None);
         let passphrase = network.funding_passphrase().unwrap();
         assert!(passphrase.contains("Future Network"), "{passphrase}");
-        let url = friendbot_url("GABC", Some(&passphrase)).unwrap();
+        let url = soroban_forge_identity::friendbot_url("GABC", Some(&passphrase)).unwrap();
         assert!(url.starts_with("https://friendbot-futurenet.stellar.org/"), "{url}");
     }
 
@@ -1641,7 +1520,7 @@ mod tests {
             |_| Ok(false),
             |_| {
                 funded_called = true;
-                Ok(FundingOutcome::Funded(Some("10000".into())))
+                Ok(FundingOutcome::Funded { balance_xlm: "10000".into() })
             },
         );
         assert!(res.is_ok());
@@ -1673,7 +1552,7 @@ mod tests {
             |_| Ok(true), // already funded
             |_| {
                 funded_called = true;
-                Ok(FundingOutcome::Funded(Some("10000".into())))
+                Ok(FundingOutcome::Funded { balance_xlm: "10000".into() })
             },
         );
         assert!(res.is_ok());
@@ -1693,53 +1572,29 @@ mod tests {
             |_| Ok(false), // unfunded
             |_| {
                 funded_called = true;
-                Ok(FundingOutcome::Funded(Some("10000".into())))
+                Ok(FundingOutcome::Funded { balance_xlm: "10000".into() })
             },
         );
         assert!(res.is_ok());
         assert!(funded_called);
     }
 
-    fn friendbot_error(status: u16, body: &str) -> ureq::Error {
-        ureq::Error::Status(status, ureq::Response::new(status, "Error", body).unwrap())
-    }
-
     #[test]
-    fn already_funded_friendbot_response_lets_deploy_continue() {
+    fn already_funded_friendbot_outcome_lets_deploy_continue() {
+        // The shared identity client classifies friendbot's "already funded"
+        // 400 as AlreadyFunded (tested in soroban-forge-identity); deploy
+        // must treat that outcome as success and continue.
         let network = NetworkArgs::resolve(Some("testnet".into()), None, None);
-        for body in [
-            r#"{"title":"Bad Request","status":400,"detail":"account already funded to starting balance"}"#,
-            r#"{"status":400,"extras":{"result_codes":{"operations":["op_already_exists"]}}}"#,
-            r#"{"status":400,"detail":"createAccountAlreadyExist (AAAAAAAAAGT/////AAAAAQ==)"}"#,
-        ] {
-            assert_eq!(
-                classify_friendbot_error(friendbot_error(400, body)).unwrap(),
-                FundingOutcome::AlreadyFunded,
-                "{body}"
-            );
-            let res = ensure_source_funded_with(
-                "alice",
-                "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H",
-                &network,
-                true,
-                false,
-                |_| Ok(false),
-                |_| classify_friendbot_error(friendbot_error(400, body)),
-            );
-            assert!(res.is_ok(), "{res:?}");
-        }
-    }
-
-    #[test]
-    fn genuine_friendbot_failures_are_still_errors() {
-        for (status, body) in [
-            (400, r#"{"status":400,"detail":"invalid address"}"#),
-            (429, "rate limited"),
-            (500, "internal error"),
-        ] {
-            let err = classify_friendbot_error(friendbot_error(status, body)).unwrap_err();
-            assert!(err.to_string().contains("friendbot request failed"), "{err}");
-        }
+        let res = ensure_source_funded_with(
+            "alice",
+            "GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H",
+            &network,
+            true,
+            false,
+            |_| Ok(false),
+            |_| Ok(FundingOutcome::AlreadyFunded { balance_xlm: None }),
+        );
+        assert!(res.is_ok(), "{res:?}");
     }
 
     #[test]
@@ -1755,7 +1610,7 @@ mod tests {
             |_| Ok(false), // unfunded
             |_| {
                 funded_called = true;
-                Ok(FundingOutcome::Funded(Some("10000".into())))
+                Ok(FundingOutcome::Funded { balance_xlm: "10000".into() })
             },
         );
         assert!(res.is_err());
@@ -1778,7 +1633,7 @@ mod tests {
                 checked = true;
                 Ok(false)
             },
-            |_| Ok(FundingOutcome::Funded(Some("10000".into()))),
+            |_| Ok(FundingOutcome::Funded { balance_xlm: "10000".into() }),
         );
         assert!(res.is_ok());
         assert!(!checked);
@@ -1970,12 +1825,4 @@ mod tests {
         assert!(matches.is_ok(), "deploy must parse without --source");
     }
 
-    #[test]
-    fn friendbot_balance_is_none_when_not_reported() {
-        for body in ["<html>not json</html>", "{}", r#"{"balances":[]}"#] {
-            assert_eq!(parse_friendbot_balance(body), None, "body: {body}");
-        }
-        let body = r#"{"balances":[{"asset_type":"credit_alphanum4","balance":"1.0"},{"asset_type":"native","balance":"9999.5"}]}"#;
-        assert_eq!(parse_friendbot_balance(body), Some("9999.5".to_string()));
-    }
 }
