@@ -1,11 +1,9 @@
 extern crate std;
 
 use super::*;
-use soroban_sdk::testutils::{AuthorizedFunction, AuthorizedInvocation};
 use soroban_sdk::testutils::storage::Instance as _;
-use soroban_sdk::testutils::{
-    Address as _, Ledger as _, MockAuth, MockAuthInvoke,
-};
+use soroban_sdk::testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke};
+use soroban_sdk::testutils::{AuthorizedFunction, AuthorizedInvocation};
 use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
 use soroban_sdk::{symbol_short, Address, Bytes, BytesN, Env, IntoVal, Symbol, TryIntoVal};
 
@@ -16,12 +14,18 @@ use soroban_sdk::{symbol_short, Address, Bytes, BytesN, Env, IntoVal, Symbol, Tr
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -35,8 +39,13 @@ fn all_events(
     out
 }
 
-
-fn assert_auth(env: &Env, address: &Address, client: &UpgradeableContractClient<'_>, name: soroban_sdk::Symbol, args: soroban_sdk::Vec<soroban_sdk::Val>) {
+fn assert_auth(
+    env: &Env,
+    address: &Address,
+    client: &UpgradeableContractClient<'_>,
+    name: soroban_sdk::Symbol,
+    args: soroban_sdk::Vec<soroban_sdk::Val>,
+) {
     assert_eq!(
         env.auths(),
         std::vec![(
@@ -96,7 +105,10 @@ fn upgrade_emits_event_with_new_wasm_hash() {
     // #[contractevent] publishes the snake_case name, then the #[topic] fields.
     let found = all_events(&env).iter().any(|(_contract, topics, _data)| {
         let name: Result<Symbol, _> = topics.get(0).unwrap().try_into_val(&env);
-        let hash: Result<BytesN<32>, _> = topics.get(1).map(|t| t.try_into_val(&env)).unwrap_or(Err(soroban_sdk::ConversionError.into()));
+        let hash: Result<BytesN<32>, _> = topics
+            .get(1)
+            .map(|t| t.try_into_val(&env))
+            .unwrap_or(Err(soroban_sdk::ConversionError.into()));
         name == Ok(Symbol::new(&env, "upgraded")) && hash == Ok(wasm_hash.clone())
     });
     assert!(found, "expected an Upgraded event to be published");
@@ -335,15 +347,39 @@ fn authorization_entries_name_the_expected_signer() {
     let (client, admin) = setup(&env);
     let new_admin = Address::generate(&env);
     client.propose_admin(&new_admin);
-    assert_auth(&env, &admin, &client, soroban_sdk::Symbol::new(&env, "propose_admin"), (new_admin.clone(),).into_val(&env));
+    assert_auth(
+        &env,
+        &admin,
+        &client,
+        soroban_sdk::Symbol::new(&env, "propose_admin"),
+        (new_admin.clone(),).into_val(&env),
+    );
     client.accept_admin();
-    assert_auth(&env, &new_admin, &client, soroban_sdk::Symbol::new(&env, "accept_admin"), ().into_val(&env));
+    assert_auth(
+        &env,
+        &new_admin,
+        &client,
+        soroban_sdk::Symbol::new(&env, "accept_admin"),
+        ().into_val(&env),
+    );
     client.propose_admin(&admin);
     client.cancel_admin_proposal();
-    assert_auth(&env, &new_admin, &client, soroban_sdk::Symbol::new(&env, "cancel_admin_proposal"), ().into_val(&env));
+    assert_auth(
+        &env,
+        &new_admin,
+        &client,
+        soroban_sdk::Symbol::new(&env, "cancel_admin_proposal"),
+        ().into_val(&env),
+    );
     let hash = test_wasm_hash(&env);
     client.upgrade(&hash);
-    assert_auth(&env, &new_admin, &client, symbol_short!("upgrade"), (hash,).into_val(&env));
+    assert_auth(
+        &env,
+        &new_admin,
+        &client,
+        symbol_short!("upgrade"),
+        (hash,).into_val(&env),
+    );
 }
 
 #[test]

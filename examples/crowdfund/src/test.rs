@@ -10,12 +10,18 @@ use soroban_sdk::{symbol_short, Address, Env, IntoVal, Symbol, TryFromVal};
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -28,7 +34,6 @@ fn all_events(
     }
     out
 }
-
 
 /// Decode the last published event into (name, topic address, data).
 fn last_event(env: &Env) -> (Symbol, Address, i128) {
@@ -103,20 +108,26 @@ fn records_auth_for_pledge_claim_and_refund() {
 
     s.campaign.pledge(&backer, &TARGET);
     assert_eq!(env.auths()[0].0, backer);
-    assert_eq!(env.auths()[0].1.function, soroban_sdk::testutils::AuthorizedFunction::Contract((
-        s.campaign.address.clone(),
-        symbol_short!("pledge"),
-        (&backer, &TARGET).into_val(&env),
-    )));
+    assert_eq!(
+        env.auths()[0].1.function,
+        soroban_sdk::testutils::AuthorizedFunction::Contract((
+            s.campaign.address.clone(),
+            symbol_short!("pledge"),
+            (&backer, &TARGET).into_val(&env),
+        ))
+    );
 
     advance_past_deadline(&env);
     s.campaign.claim();
     assert_eq!(env.auths()[0].0, s.owner);
-    assert_eq!(env.auths()[0].1.function, soroban_sdk::testutils::AuthorizedFunction::Contract((
-        s.campaign.address.clone(),
-        symbol_short!("claim"),
-        ().into_val(&env),
-    )));
+    assert_eq!(
+        env.auths()[0].1.function,
+        soroban_sdk::testutils::AuthorizedFunction::Contract((
+            s.campaign.address.clone(),
+            symbol_short!("claim"),
+            ().into_val(&env),
+        ))
+    );
 
     let env = Env::default();
     let s = setup(&env);
@@ -412,7 +423,12 @@ fn pledge_total_overflow_returns_error() {
     assert_eq!(s.campaign.get_total_pledged(), i128::MAX);
 
     let result = s.campaign.try_pledge(&bob, &1);
-    assert_eq!(result, Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32))));
+    assert_eq!(
+        result,
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::Overflow as u32
+        )))
+    );
     assert_eq!(s.campaign.get_total_pledged(), i128::MAX);
     assert_eq!(s.campaign.get_pledge(&bob), 0);
 }

@@ -42,6 +42,7 @@ jobs:
   version:
     name: resolve version
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.resolve.outputs.version }}
     steps:
@@ -93,6 +94,7 @@ jobs:
     name: build ${{ matrix.target }}
     needs: version
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       # Keep going so one broken target does not hide the state of the others;
       # the publish job below refuses to release a partial matrix.
@@ -254,6 +256,7 @@ jobs:
     if: github.event_name == 'push'
     needs: [version, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       # Required to create the release and upload its assets.
       contents: write

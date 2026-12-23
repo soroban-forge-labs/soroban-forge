@@ -118,7 +118,10 @@ fn failure_message_includes_the_clis_stderr() {
 
     assert!(!output.status.success(), "{output:?}");
     let stderr = stderr(&output);
-    assert!(stderr.contains("stellar contract optimize failed"), "{stderr}");
+    assert!(
+        stderr.contains("stellar contract optimize failed"),
+        "{stderr}"
+    );
     assert!(stderr.contains("wasm parse error at offset 8"), "{stderr}");
     // Without --verbose the CLI's own output is captured, not echoed.
     assert!(
@@ -148,7 +151,10 @@ fn verbose_streams_cli_output_live_and_still_captures_stderr() {
         stderr.matches("boom from the stub").count() >= 2,
         "expected live + captured stderr: {stderr}"
     );
-    assert!(stderr.contains("stellar contract optimize failed"), "{stderr}");
+    assert!(
+        stderr.contains("stellar contract optimize failed"),
+        "{stderr}"
+    );
 }
 
 // ---- #412 ----
@@ -159,8 +165,14 @@ fn workspace_project() -> Fixture {
         "Cargo.toml",
         b"[workspace]\nresolver = \"2\"\nmembers = [\"contracts/*\"]\n",
     );
-    fixture.write("contracts/token/Cargo.toml", contract_manifest("my-token").as_bytes());
-    fixture.write("contracts/pool/Cargo.toml", contract_manifest("pool").as_bytes());
+    fixture.write(
+        "contracts/token/Cargo.toml",
+        contract_manifest("my-token").as_bytes(),
+    );
+    fixture.write(
+        "contracts/pool/Cargo.toml",
+        contract_manifest("pool").as_bytes(),
+    );
     // Cargo workspaces share one target/ at the root.
     fixture.write("target/wasm32v1-none/release/my_token.wasm", WASM);
     fixture.write("target/wasm32v1-none/release/pool.wasm", WASM);
@@ -180,7 +192,10 @@ fn all_optimizes_every_contract_in_one_invocation() {
     let reports = json.as_array().expect("--all --json emits an array");
     assert_eq!(reports.len(), 2, "{json}");
 
-    let contracts: Vec<_> = reports.iter().map(|r| r["contract"].as_str().unwrap()).collect();
+    let contracts: Vec<_> = reports
+        .iter()
+        .map(|r| r["contract"].as_str().unwrap())
+        .collect();
     assert_eq!(contracts, vec!["pool", "my_token"]);
     for report in reports {
         assert_eq!(report["before_bytes"], WASM.len() as u64, "{report}");
@@ -189,9 +204,9 @@ fn all_optimizes_every_contract_in_one_invocation() {
     }
 
     for name in ["my_token", "pool"] {
-        let optimized = fixture
-            .root
-            .join(format!("target/wasm32v1-none/release/{name}.optimized.wasm"));
+        let optimized = fixture.root.join(format!(
+            "target/wasm32v1-none/release/{name}.optimized.wasm"
+        ));
         assert!(optimized.is_file(), "missing {}", optimized.display());
     }
 }
@@ -199,13 +214,20 @@ fn all_optimizes_every_contract_in_one_invocation() {
 #[test]
 fn all_human_output_has_one_block_per_contract() {
     let fixture = workspace_project();
-    let output = fixture.forge().args(["optimize", "--all"]).output().unwrap();
+    let output = fixture
+        .forge()
+        .args(["optimize", "--all"])
+        .output()
+        .unwrap();
 
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("[pool] optimized"), "{stdout}");
     assert!(stdout.contains("[my_token] optimized"), "{stdout}");
-    assert!(stdout.contains("2 contract(s): 2 optimized, 0 failed"), "{stdout}");
+    assert!(
+        stdout.contains("2 contract(s): 2 optimized, 0 failed"),
+        "{stdout}"
+    );
 }
 
 #[test]
@@ -224,10 +246,16 @@ fn all_reports_a_missing_build_and_fails_after_trying_every_contract() {
     let reports = json.as_array().unwrap();
     assert_eq!(reports.len(), 2);
     assert_eq!(reports[0]["contract"], "pool");
-    assert!(reports[0]["error"].as_str().unwrap().contains("no release build"));
+    assert!(reports[0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("no release build"));
     assert_eq!(reports[1]["contract"], "my_token");
     assert_eq!(reports[1]["after_bytes"], 6);
-    assert!(stderr(&output).contains("1 of 2 contract(s) failed: pool"), "{output:?}");
+    assert!(
+        stderr(&output).contains("1 of 2 contract(s) failed: pool"),
+        "{output:?}"
+    );
 }
 
 // ---- #418 ----
@@ -246,7 +274,10 @@ fn save_report(fixture: &Fixture, args: &[&str], keep: &str, file: &str) -> Path
 
 fn assert_delta(report: &serde_json::Value, baseline_after: u64, delta: i64) {
     let comparison = &report["comparison"];
-    assert_eq!(comparison["baseline_after_bytes"], baseline_after, "{report}");
+    assert_eq!(
+        comparison["baseline_after_bytes"], baseline_after,
+        "{report}"
+    );
     assert_eq!(comparison["delta_bytes"], delta, "{report}");
     let expected = delta as f64 / baseline_after as f64 * 100.0;
     let percent = comparison["delta_percent"].as_f64().unwrap();
@@ -276,7 +307,10 @@ fn compare_to_reports_the_delta_against_a_saved_report() {
         .unwrap();
     assert!(text.status.success(), "{text:?}");
     let stdout = String::from_utf8_lossy(&text.stdout);
-    assert!(stdout.contains("vs baseline 10 bytes: +2 bytes (+20.0%, larger)"), "{stdout}");
+    assert!(
+        stdout.contains("vs baseline 10 bytes: +2 bytes (+20.0%, larger)"),
+        "{stdout}"
+    );
 }
 
 #[test]
@@ -315,8 +349,10 @@ fn compare_to_rejects_a_file_that_is_not_a_report() {
 }
 
 fn optimized_exists(root: &Path, name: &str) -> bool {
-    root.join(format!("target/wasm32v1-none/release/{name}.optimized.wasm"))
-        .is_file()
+    root.join(format!(
+        "target/wasm32v1-none/release/{name}.optimized.wasm"
+    ))
+    .is_file()
 }
 
 // ---- #476 ----
@@ -325,7 +361,14 @@ fn optimized_exists(root: &Path, name: &str) -> bool {
 fn in_place_check_over_budget_leaves_the_original_untouched() {
     for args in [
         &["optimize", "--in-place", "--check", "--max-size", "5"][..],
-        &["optimize", "--all", "--in-place", "--check", "--max-size", "5"][..],
+        &[
+            "optimize",
+            "--all",
+            "--in-place",
+            "--check",
+            "--max-size",
+            "5",
+        ][..],
     ] {
         let fixture = single_project();
         let output = fixture.forge().args(args).output().unwrap();
@@ -341,7 +384,14 @@ fn in_place_check_within_budget_replaces_the_original() {
     let fixture = single_project();
     let output = fixture
         .forge()
-        .args(["--json", "optimize", "--in-place", "--check", "--max-size", "6"])
+        .args([
+            "--json",
+            "optimize",
+            "--in-place",
+            "--check",
+            "--max-size",
+            "6",
+        ])
         .output()
         .unwrap();
 

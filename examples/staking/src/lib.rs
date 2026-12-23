@@ -82,11 +82,7 @@ fn set_total_staked(env: &Env, val: i128) {
 
 fn read_staked(env: &Env, user: &Address) -> i128 {
     let key = DataKey::Staked(user.clone());
-    let val = env
-        .storage()
-        .persistent()
-        .get(&key)
-        .unwrap_or(0);
+    let val = env.storage().persistent().get(&key).unwrap_or(0);
     if val > 0 {
         env.storage()
             .persistent()
@@ -97,9 +93,7 @@ fn read_staked(env: &Env, user: &Address) -> i128 {
 
 fn write_staked(env: &Env, user: &Address, val: i128) {
     let key = DataKey::Staked(user.clone());
-    env.storage()
-        .persistent()
-        .set(&key, &val);
+    env.storage().persistent().set(&key, &val);
     env.storage()
         .persistent()
         .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL);
@@ -107,11 +101,7 @@ fn write_staked(env: &Env, user: &Address, val: i128) {
 
 fn reward_debt(env: &Env, user: &Address) -> i128 {
     let key = DataKey::RewardDebt(user.clone());
-    let val = env
-        .storage()
-        .persistent()
-        .get(&key)
-        .unwrap_or(0);
+    let val = env.storage().persistent().get(&key).unwrap_or(0);
     if val > 0 {
         env.storage()
             .persistent()
@@ -122,9 +112,7 @@ fn reward_debt(env: &Env, user: &Address) -> i128 {
 
 fn set_reward_debt(env: &Env, user: &Address, val: i128) {
     let key = DataKey::RewardDebt(user.clone());
-    env.storage()
-        .persistent()
-        .set(&key, &val);
+    env.storage().persistent().set(&key, &val);
     env.storage()
         .persistent()
         .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL);

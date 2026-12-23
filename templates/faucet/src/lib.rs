@@ -18,7 +18,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token, Address, Env,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
+    Address, Env,
 };
 
 #[contracterror]
@@ -401,10 +402,7 @@ impl FaucetContract {
             .instance()
             .get(&DataKey::ListMode)
             .unwrap_or(ListMode::Off);
-        let listed = env
-            .storage()
-            .persistent()
-            .has(&DataKey::Listed(to.clone()));
+        let listed = env.storage().persistent().has(&DataKey::Listed(to.clone()));
         let blocked = match mode {
             ListMode::Off => false,
             ListMode::Allowlist => !listed,

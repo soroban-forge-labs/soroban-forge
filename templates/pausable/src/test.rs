@@ -8,10 +8,13 @@ use soroban_sdk::{symbol_short, Address, Env, IntoVal, Symbol, TryIntoVal};
 fn assert_last_event_is(env: &Env, contract: &Address, expected: &impl soroban_sdk::Event) {
     use soroban_sdk::testutils::Events as _;
     let events = env.events().all().filter_by_contract(contract);
-    let last = events.events().last().cloned().expect("expected at least one event");
+    let last = events
+        .events()
+        .last()
+        .cloned()
+        .expect("expected at least one event");
     assert_eq!(last, expected.to_xdr(env, contract));
 }
-
 
 /// Every event published so far as `(contract, topics, data)` tuples.
 ///
@@ -20,12 +23,18 @@ fn assert_last_event_is(env: &Env, contract: &Address, expected: &impl soroban_s
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -38,7 +47,6 @@ fn all_events(
     }
     out
 }
-
 
 fn setup(env: &Env) -> (PausableContractClient<'_>, Address) {
     env.mock_all_auths();
@@ -72,7 +80,13 @@ fn pause_emits_paused_event() {
 
     client.pause();
 
-    assert_last_event_is(&env, &client.address, &Paused { admin: admin.clone() });
+    assert_last_event_is(
+        &env,
+        &client.address,
+        &Paused {
+            admin: admin.clone(),
+        },
+    );
 }
 
 #[test]
@@ -111,7 +125,13 @@ fn unpause_emits_unpaused_event() {
 
     client.unpause();
 
-    assert_last_event_is(&env, &client.address, &Unpaused { admin: admin.clone() });
+    assert_last_event_is(
+        &env,
+        &client.address,
+        &Unpaused {
+            admin: admin.clone(),
+        },
+    );
 }
 
 #[test]
@@ -177,7 +197,8 @@ fn storage_ttl_extended_on_state_changes() {
 
     // Advance ledger past the extension threshold (more than 1 day in ledgers)
     let current_ledger = env.ledger().sequence();
-    env.ledger().set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
+    env.ledger()
+        .set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
 
     // Verify remaining TTL dropped below threshold
     env.as_contract(&client.address, || {
@@ -194,7 +215,8 @@ fn storage_ttl_extended_on_state_changes() {
 
     // Advance past threshold again and test unpause
     let current_ledger = env.ledger().sequence();
-    env.ledger().set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
+    env.ledger()
+        .set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
 
     client.unpause();
     assert!(!client.is_paused());
@@ -205,7 +227,8 @@ fn storage_ttl_extended_on_state_changes() {
 
     // Advance past threshold again and test reset
     let current_ledger = env.ledger().sequence();
-    env.ledger().set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
+    env.ledger()
+        .set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
 
     client.reset();
     assert_eq!(client.count(), 0);
@@ -236,7 +259,15 @@ fn increment_publishes_event() {
 
     client.increment(&5);
 
-    assert_last_event_is(&env, &client.address, &Incremented { admin: admin.clone(), by: 5, new_count: 5 });
+    assert_last_event_is(
+        &env,
+        &client.address,
+        &Incremented {
+            admin: admin.clone(),
+            by: 5,
+            new_count: 5,
+        },
+    );
 }
 
 #[test]
@@ -247,7 +278,13 @@ fn reset_publishes_event() {
 
     client.reset();
 
-    assert_last_event_is(&env, &client.address, &Reset { admin: admin.clone() });
+    assert_last_event_is(
+        &env,
+        &client.address,
+        &Reset {
+            admin: admin.clone(),
+        },
+    );
 }
 
 #[test]
@@ -268,7 +305,14 @@ fn propose_admin_emits_admin_proposed_event() {
 
     client.propose_admin(&new_admin);
 
-    assert_last_event_is(&env, &client.address, &AdminProposed { admin: admin.clone(), new_admin: new_admin.clone() });
+    assert_last_event_is(
+        &env,
+        &client.address,
+        &AdminProposed {
+            admin: admin.clone(),
+            new_admin: new_admin.clone(),
+        },
+    );
 }
 
 #[test]
@@ -291,7 +335,14 @@ fn accept_admin_emits_admin_changed_event() {
 
     client.accept_admin();
 
-    assert_last_event_is(&env, &client.address, &AdminAccepted { old_admin: admin.clone(), new_admin: new_admin.clone() });
+    assert_last_event_is(
+        &env,
+        &client.address,
+        &AdminAccepted {
+            old_admin: admin.clone(),
+            new_admin: new_admin.clone(),
+        },
+    );
 }
 
 #[test]
@@ -318,7 +369,14 @@ fn cancel_admin_proposal_emits_admin_proposal_cancelled_event() {
 
     client.cancel_admin_proposal();
 
-    assert_last_event_is(&env, &client.address, &AdminProposalCancelled { admin: admin.clone(), pending: new_admin.clone() });
+    assert_last_event_is(
+        &env,
+        &client.address,
+        &AdminProposalCancelled {
+            admin: admin.clone(),
+            pending: new_admin.clone(),
+        },
+    );
 }
 
 #[test]

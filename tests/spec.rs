@@ -172,12 +172,7 @@ fn spec_no_cache_flag_is_accepted() {
     let project = scaffold(temp.path(), "no-cache-demo");
 
     let output = forge()
-        .args([
-            "spec",
-            "--path",
-            project.to_str().unwrap(),
-            "--no-cache",
-        ])
+        .args(["spec", "--path", project.to_str().unwrap(), "--no-cache"])
         .output()
         .unwrap();
 
@@ -210,12 +205,7 @@ fn spec_count_flag_is_accepted() {
     let project = scaffold(temp.path(), "count-demo");
 
     let output = forge()
-        .args([
-            "spec",
-            "--path",
-            project.to_str().unwrap(),
-            "--count",
-        ])
+        .args(["spec", "--path", project.to_str().unwrap(), "--count"])
         .output()
         .unwrap();
 
@@ -274,8 +264,14 @@ fn spec_help_mentions_out_and_force_flags() {
     let output = forge().args(["spec", "--help"]).output().unwrap();
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.contains("--out"), "help must mention --out: {stdout}");
-    assert!(stdout.contains("--force"), "help must mention --force: {stdout}");
+    assert!(
+        stdout.contains("--out"),
+        "help must mention --out: {stdout}"
+    );
+    assert!(
+        stdout.contains("--force"),
+        "help must mention --force: {stdout}"
+    );
 }
 
 // #403 — spec --out: without --force, must refuse to overwrite an existing file

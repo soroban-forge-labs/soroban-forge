@@ -1198,7 +1198,9 @@ fn snapshot_watch_mtime(
             }
         }
         if meta.is_dir() {
-            let Ok(entries) = std::fs::read_dir(path) else { return };
+            let Ok(entries) = std::fs::read_dir(path) else {
+                return;
+            };
             for entry in entries.flatten() {
                 let name = entry.file_name();
                 if matches!(name.to_str(), Some("target" | "node_modules" | ".git")) {
@@ -1213,7 +1215,11 @@ fn snapshot_watch_mtime(
     // Only contract sources and Cargo manifests can change the generated
     // bindings. Avoid scanning documentation, examples, build output, and
     // dependency trees on every polling tick.
-    for path in [dir.join("src"), dir.join("Cargo.toml"), dir.join("Cargo.lock")] {
+    for path in [
+        dir.join("src"),
+        dir.join("Cargo.toml"),
+        dir.join("Cargo.lock"),
+    ] {
         walk(&path, output, &mut latest);
     }
     if let Some(wasm) = wasm_override {

@@ -57,7 +57,9 @@ pub enum DataKey {
 }
 
 fn extend_instance(env: &Env) {
-    env.storage().instance().extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL);
+    env.storage()
+        .instance()
+        .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL);
 }
 
 fn check_nonnegative(env: &Env, amount: i128) {
@@ -67,9 +69,14 @@ fn check_nonnegative(env: &Env, amount: i128) {
 }
 
 fn read_balance(env: &Env, owner: &Address, id: u32) -> i128 {
-    let key = DataKey::Balance(BalanceKey { owner: owner.clone(), id });
+    let key = DataKey::Balance(BalanceKey {
+        owner: owner.clone(),
+        id,
+    });
     if let Some(balance) = env.storage().persistent().get::<_, i128>(&key) {
-        env.storage().persistent().extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
         balance
     } else {
         0
@@ -77,15 +84,22 @@ fn read_balance(env: &Env, owner: &Address, id: u32) -> i128 {
 }
 
 fn write_balance(env: &Env, owner: &Address, id: u32, amount: i128) {
-    let key = DataKey::Balance(BalanceKey { owner: owner.clone(), id });
+    let key = DataKey::Balance(BalanceKey {
+        owner: owner.clone(),
+        id,
+    });
     env.storage().persistent().set(&key, &amount);
-    env.storage().persistent().extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
 }
 
 fn read_supply(env: &Env, id: u32) -> i128 {
     let key = DataKey::Supply(id);
     if let Some(supply) = env.storage().persistent().get::<_, i128>(&key) {
-        env.storage().persistent().extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
         supply
     } else {
         0
@@ -95,7 +109,9 @@ fn read_supply(env: &Env, id: u32) -> i128 {
 fn write_supply(env: &Env, id: u32, amount: i128) {
     let key = DataKey::Supply(id);
     env.storage().persistent().set(&key, &amount);
-    env.storage().persistent().extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
 }
 
 fn spend_balance(env: &Env, owner: &Address, id: u32, amount: i128) {
@@ -116,7 +132,9 @@ fn is_approved(env: &Env, owner: &Address, operator: &Address) -> bool {
         operator: operator.clone(),
     });
     if let Some(approved) = env.storage().persistent().get::<_, bool>(&key) {
-        env.storage().persistent().extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
         approved
     } else {
         false
@@ -130,7 +148,9 @@ fn write_approval(env: &Env, owner: &Address, operator: &Address, approved: bool
     });
     if approved {
         env.storage().persistent().set(&key, &true);
-        env.storage().persistent().extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, BALANCE_TTL_THRESHOLD, BALANCE_TTL);
     } else {
         env.storage().persistent().remove(&key);
     }
@@ -372,7 +392,11 @@ impl MultiTokenContract {
         require_same_length(&env, owners.len(), ids.len());
         let mut balances = Vec::new(&env);
         for i in 0..owners.len() {
-            balances.push_back(read_balance(&env, &owners.get(i).unwrap(), ids.get(i).unwrap()));
+            balances.push_back(read_balance(
+                &env,
+                &owners.get(i).unwrap(),
+                ids.get(i).unwrap(),
+            ));
         }
         balances
     }
@@ -384,7 +408,13 @@ impl MultiTokenContract {
         extend_instance(&env);
         receive_balance(&env, &to, id, amount);
         increase_supply(&env, id, amount);
-        Mint { admin, to, id, amount }.publish(&env);
+        Mint {
+            admin,
+            to,
+            id,
+            amount,
+        }
+        .publish(&env);
     }
 
     pub fn mint_batch(env: Env, to: Address, ids: Vec<u32>, amounts: Vec<i128>) {
@@ -399,7 +429,13 @@ impl MultiTokenContract {
             receive_balance(&env, &to, id, amount);
             increase_supply(&env, id, amount);
         }
-        MintBatch { admin, to, ids, amounts }.publish(&env);
+        MintBatch {
+            admin,
+            to,
+            ids,
+            amounts,
+        }
+        .publish(&env);
     }
 
     pub fn transfer(env: Env, from: Address, to: Address, id: u32, amount: i128) {
@@ -408,7 +444,13 @@ impl MultiTokenContract {
         check_nonnegative(&env, amount);
         spend_balance(&env, &from, id, amount);
         receive_balance(&env, &to, id, amount);
-        Transfer { from, to, id, amount }.publish(&env);
+        Transfer {
+            from,
+            to,
+            id,
+            amount,
+        }
+        .publish(&env);
     }
 
     pub fn transfer_batch(env: Env, from: Address, to: Address, ids: Vec<u32>, amounts: Vec<i128>) {
@@ -422,7 +464,13 @@ impl MultiTokenContract {
             spend_balance(&env, &from, id, amount);
             receive_balance(&env, &to, id, amount);
         }
-        TransferBatch { from, to, ids, amounts }.publish(&env);
+        TransferBatch {
+            from,
+            to,
+            ids,
+            amounts,
+        }
+        .publish(&env);
     }
 
     /// Grant or revoke `operator` the right to move all of `owner`'s tokens.
@@ -431,7 +479,12 @@ impl MultiTokenContract {
         owner.require_auth();
         extend_instance(&env);
         write_approval(&env, &owner, &operator, approved);
-        ApprovalForAll { owner, operator, approved }.publish(&env);
+        ApprovalForAll {
+            owner,
+            operator,
+            approved,
+        }
+        .publish(&env);
     }
 
     /// Return whether `operator` is approved to move all tokens owned by `owner`.
@@ -454,7 +507,13 @@ impl MultiTokenContract {
         check_nonnegative(&env, amount);
         spend_balance(&env, &from, id, amount);
         receive_balance(&env, &to, id, amount);
-        Transfer { from, to, id, amount }.publish(&env);
+        Transfer {
+            from,
+            to,
+            id,
+            amount,
+        }
+        .publish(&env);
     }
 
     /// Batch form of `transfer_from`. `operator` must be `from` itself or approved for `from`.
@@ -476,7 +535,13 @@ impl MultiTokenContract {
             spend_balance(&env, &from, id, amount);
             receive_balance(&env, &to, id, amount);
         }
-        TransferBatch { from, to, ids, amounts }.publish(&env);
+        TransferBatch {
+            from,
+            to,
+            ids,
+            amounts,
+        }
+        .publish(&env);
     }
 
     pub fn burn(env: Env, from: Address, id: u32, amount: i128) {

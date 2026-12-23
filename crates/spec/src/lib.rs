@@ -77,9 +77,17 @@ impl SpecCounts {
         format!(
             "{} {}, {} custom {}",
             self.entrypoints,
-            if self.entrypoints == 1 { "entrypoint" } else { "entrypoints" },
+            if self.entrypoints == 1 {
+                "entrypoint"
+            } else {
+                "entrypoints"
+            },
             self.custom_types,
-            if self.custom_types == 1 { "type" } else { "types" },
+            if self.custom_types == 1 {
+                "type"
+            } else {
+                "types"
+            },
         )
     }
 }
@@ -123,7 +131,13 @@ fn cache_path(wasm: &Path, format: SpecFormat) -> Option<PathBuf> {
 /// Return the wasm's mtime as nanoseconds-since-epoch, or `None` if unavailable.
 fn wasm_mtime_nanos(wasm: &Path) -> Option<u64> {
     use std::time::UNIX_EPOCH;
-    wasm.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_nanos() as u64)
+    wasm.metadata()
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_nanos() as u64)
 }
 
 /// Try to return a previously-cached interface string for `wasm`/`format`.
@@ -150,15 +164,23 @@ pub fn cache_lookup(wasm: &Path, format: SpecFormat) -> Option<String> {
         );
         return None;
     }
-    log::debug!("cache hit for {} (format={})", wasm.display(), format.cli_output());
+    log::debug!(
+        "cache hit for {} (format={})",
+        wasm.display(),
+        format.cli_output()
+    );
     Some(entry.interface)
 }
 
 /// Persist `interface` in the cache for `wasm`/`format`. Failures are silently
 /// ignored (the cache is advisory only — a write error must not fail the command).
 pub fn cache_store(wasm: &Path, format: SpecFormat, interface: &str) {
-    let Some(path) = cache_path(wasm, format) else { return };
-    let Some(mtime_nanos) = wasm_mtime_nanos(wasm) else { return };
+    let Some(path) = cache_path(wasm, format) else {
+        return;
+    };
+    let Some(mtime_nanos) = wasm_mtime_nanos(wasm) else {
+        return;
+    };
     let entry = CacheEntry {
         wasm: wasm.to_path_buf(),
         mtime_nanos,
@@ -291,42 +313,70 @@ fn entrypoint_signature(entry: &serde_json::Value) -> Result<String> {
     let function = entry
         .get("function_v0")
         .and_then(serde_json::Value::as_object)
-        .ok_or_else(|| ForgeError::InvalidArgument("invalid function entry in contract spec".into()))?;
+        .ok_or_else(|| {
+            ForgeError::InvalidArgument("invalid function entry in contract spec".into())
+        })?;
     let inputs = function
         .get("inputs")
         .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| ForgeError::InvalidArgument("function spec is missing an inputs array".into()))?;
+        .ok_or_else(|| {
+            ForgeError::InvalidArgument("function spec is missing an inputs array".into())
+        })?;
     let outputs = function
         .get("outputs")
         .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| ForgeError::InvalidArgument("function spec is missing an outputs array".into()))?;
+        .ok_or_else(|| {
+            ForgeError::InvalidArgument("function spec is missing an outputs array".into())
+        })?;
     let input_signatures = inputs
         .iter()
         .map(|input| {
-            let name = input.get("name").and_then(serde_json::Value::as_str)
-                .ok_or_else(|| ForgeError::InvalidArgument("function input is missing its name".into()))?;
-            let ty = input.get("type")
-                .ok_or_else(|| ForgeError::InvalidArgument("function input is missing its type".into()))?;
+            let name = input
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| {
+                    ForgeError::InvalidArgument("function input is missing its name".into())
+                })?;
+            let ty = input.get("type").ok_or_else(|| {
+                ForgeError::InvalidArgument("function input is missing its type".into())
+            })?;
             Ok(format!("{name}: {}", render_type(ty)))
         })
         .collect::<Result<Vec<_>>>()?;
     let output_signatures = outputs.iter().map(render_type).collect::<Vec<_>>();
-    Ok(format!("({}) -> {}", input_signatures.join(", "), output_signatures.join(", ")))
+    Ok(format!(
+        "({}) -> {}",
+        input_signatures.join(", "),
+        output_signatures.join(", ")
+    ))
 }
 
 fn spec_entrypoints(spec_json: &str) -> Result<BTreeMap<String, (serde_json::Value, String)>> {
-    let entries: serde_json::Value = serde_json::from_str(spec_json)
-        .map_err(|e| ForgeError::InvalidArgument(format!("could not parse contract spec JSON: {e}")))?;
-    let entries = entries.as_array()
+    let entries: serde_json::Value = serde_json::from_str(spec_json).map_err(|e| {
+        ForgeError::InvalidArgument(format!("could not parse contract spec JSON: {e}"))
+    })?;
+    let entries = entries
+        .as_array()
         .ok_or_else(|| ForgeError::InvalidArgument("contract spec JSON is not an array".into()))?;
     let mut functions = BTreeMap::new();
     for entry in entries {
-        let Some(function) = entry.get("function_v0") else { continue };
-        let name = function.get("name").and_then(serde_json::Value::as_str)
-            .ok_or_else(|| ForgeError::InvalidArgument("function spec is missing its name".into()))?;
+        let Some(function) = entry.get("function_v0") else {
+            continue;
+        };
+        let name = function
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| {
+                ForgeError::InvalidArgument("function spec is missing its name".into())
+            })?;
         let signature = entrypoint_signature(entry)?;
-        if functions.insert(name.to_string(), (entry.clone(), signature)).is_some() {
-            return Err(ForgeError::InvalidArgument(format!("contract spec contains duplicate entrypoint `{name}`")));
+        if functions
+            .insert(name.to_string(), (entry.clone(), signature))
+            .is_some()
+        {
+            return Err(ForgeError::InvalidArgument(format!(
+                "contract spec contains duplicate entrypoint `{name}`"
+            )));
         }
     }
     Ok(functions)
@@ -344,8 +394,11 @@ pub fn diff_specs(old_spec: &str, new_spec: &str) -> Result<SpecDiff> {
                 old_signature: Some(old_signature.clone()),
                 new_signature: None,
             }),
-            Some((new_entry, new_signature)) if old_entry["function_v0"]["inputs"] != new_entry["function_v0"]["inputs"]
-                || old_entry["function_v0"]["outputs"] != new_entry["function_v0"]["outputs"] => {
+            Some((new_entry, new_signature))
+                if old_entry["function_v0"]["inputs"] != new_entry["function_v0"]["inputs"]
+                    || old_entry["function_v0"]["outputs"]
+                        != new_entry["function_v0"]["outputs"] =>
+            {
                 diff.breaking.push(SpecChange {
                     function: name.clone(),
                     old_signature: Some(old_signature.clone()),
@@ -380,8 +433,10 @@ pub fn load_diff_spec(
         if path.extension().and_then(|ext| ext.to_str()) == Some("wasm") {
             return dump_interface_from_wasm(&path, SpecFormat::Json, no_cache, timeout);
         }
-        return std::fs::read_to_string(&path)
-            .map_err(ForgeError::io(format!("reading spec file {}", path.display())));
+        return std::fs::read_to_string(&path).map_err(ForgeError::io(format!(
+            "reading spec file {}",
+            path.display()
+        )));
     }
     validate_contract_id(source)?;
     let temp = tempfile::tempdir().map_err(ForgeError::io("creating temporary directory"))?;
@@ -397,13 +452,22 @@ pub fn format_spec_diff(diff: &SpecDiff) -> String {
     }
     for change in &diff.breaking {
         match (&change.old_signature, &change.new_signature) {
-            (Some(old), Some(new)) => output.push_str(&format!("BREAKING changed `{}`: {old} -> {new}\n", change.function)),
-            (Some(old), None) => output.push_str(&format!("BREAKING removed `{}`: {old}\n", change.function)),
+            (Some(old), Some(new)) => output.push_str(&format!(
+                "BREAKING changed `{}`: {old} -> {new}\n",
+                change.function
+            )),
+            (Some(old), None) => {
+                output.push_str(&format!("BREAKING removed `{}`: {old}\n", change.function))
+            }
             _ => unreachable!("breaking changes have an old signature"),
         }
     }
     for change in &diff.additive {
-        output.push_str(&format!("ADDITIVE added `{}`: {}\n", change.function, change.new_signature.as_deref().unwrap_or("")));
+        output.push_str(&format!(
+            "ADDITIVE added `{}`: {}\n",
+            change.function,
+            change.new_signature.as_deref().unwrap_or("")
+        ));
     }
     output
 }
@@ -451,9 +515,9 @@ fn fetch_onchain_wasm(
     out_file: &Path,
     timeout: Option<Duration>,
 ) -> Result<()> {
-    let out_str = out_file
-        .to_str()
-        .ok_or_else(|| ForgeError::Other(format!("path {} is not valid UTF-8", out_file.display())))?;
+    let out_str = out_file.to_str().ok_or_else(|| {
+        ForgeError::Other(format!("path {} is not valid UTF-8", out_file.display()))
+    })?;
 
     let mut cmd = std::process::Command::new("stellar");
     cmd.args([
@@ -573,15 +637,13 @@ fn run_stellar_info(wasm: &Path, format: SpecFormat, timeout: Option<Duration>) 
             Err(classify_stellar_error(wasm, &stderr))
         }
         // #402 — timed-out subprocess
-        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
-            Err(ForgeError::Other(format!(
-                "stellar contract info interface timed out after {}s while reading {} \
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Err(ForgeError::Other(format!(
+            "stellar contract info interface timed out after {}s while reading {} \
                  — is the stellar CLI hanging? Try --timeout to adjust the limit, or \
                  check your environment",
-                timeout.map(|d| d.as_secs()).unwrap_or(0),
-                wasm.display()
-            )))
-        }
+            timeout.map(|d| d.as_secs()).unwrap_or(0),
+            wasm.display()
+        ))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             Err(ForgeError::ToolMissing("stellar-cli".into()))
         }
@@ -661,7 +723,10 @@ pub fn classify_stellar_error(wasm: &Path, stderr: &str) -> ForgeError {
 /// breaks the generated table or lets contract text alter how the doc renders
 /// once embedded in a README (#483).
 fn escape_markdown_cell(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('|', "\\|").replace('`', "\\`")
+    value
+        .replace('\\', "\\\\")
+        .replace('|', "\\|")
+        .replace('`', "\\`")
 }
 
 /// Render a type definition into a compact, human-readable string.
@@ -910,11 +975,7 @@ pub fn render_markdown_spec(spec_json: &str) -> Result<String> {
                 func.inputs
                     .iter()
                     .map(|(n, t)| {
-                        format!(
-                            "`{}: {}`",
-                            escape_markdown_cell(n),
-                            escape_markdown_cell(t)
-                        )
+                        format!("`{}: {}`", escape_markdown_cell(n), escape_markdown_cell(t))
                     })
                     .collect::<Vec<_>>()
                     .join(", ")
@@ -953,7 +1014,10 @@ pub fn render_markdown_spec(spec_json: &str) -> Result<String> {
 
         for name in &referenced {
             if let Some(s) = structs.get(name) {
-                md.push_str(&format!("\n### `{}` (Struct)\n\n", escape_markdown_cell(name)));
+                md.push_str(&format!(
+                    "\n### `{}` (Struct)\n\n",
+                    escape_markdown_cell(name)
+                ));
                 md.push_str("| Field | Type |\n");
                 md.push_str("| --- | --- |\n");
                 for (fname, ftype) in &s.fields {
@@ -964,7 +1028,10 @@ pub fn render_markdown_spec(spec_json: &str) -> Result<String> {
                     ));
                 }
             } else if let Some(e) = enums.get(name) {
-                md.push_str(&format!("\n### `{}` (Enum)\n\n", escape_markdown_cell(name)));
+                md.push_str(&format!(
+                    "\n### `{}` (Enum)\n\n",
+                    escape_markdown_cell(name)
+                ));
                 md.push_str("| Variant | Value |\n");
                 md.push_str("| --- | --- |\n");
                 for (vname, vval) in &e.cases {
@@ -974,7 +1041,10 @@ pub fn render_markdown_spec(spec_json: &str) -> Result<String> {
                     ));
                 }
             } else if let Some(err) = error_enums.get(name) {
-                md.push_str(&format!("\n### `{}` (Error)\n\n", escape_markdown_cell(name)));
+                md.push_str(&format!(
+                    "\n### `{}` (Error)\n\n",
+                    escape_markdown_cell(name)
+                ));
                 md.push_str("| Error | Code |\n");
                 md.push_str("| --- | --- |\n");
                 for (ename, eval) in &err.cases {
@@ -984,7 +1054,10 @@ pub fn render_markdown_spec(spec_json: &str) -> Result<String> {
                     ));
                 }
             } else if let Some(u) = unions.get(name) {
-                md.push_str(&format!("\n### `{}` (Union)\n\n", escape_markdown_cell(name)));
+                md.push_str(&format!(
+                    "\n### `{}` (Union)\n\n",
+                    escape_markdown_cell(name)
+                ));
                 md.push_str("| Case | Type |\n");
                 md.push_str("| --- | --- |\n");
                 for (cname, ctype) in &u.cases {
@@ -1080,8 +1153,9 @@ pub fn find_entrypoint_in_spec(
     spec_json: &str,
     name: &str,
 ) -> Result<std::result::Result<serde_json::Value, Vec<String>>> {
-    let entries: serde_json::Value = serde_json::from_str(spec_json)
-        .map_err(|e| ForgeError::InvalidArgument(format!("could not parse contract spec JSON: {e}")))?;
+    let entries: serde_json::Value = serde_json::from_str(spec_json).map_err(|e| {
+        ForgeError::InvalidArgument(format!("could not parse contract spec JSON: {e}"))
+    })?;
     let entries = entries
         .as_array()
         .ok_or_else(|| ForgeError::InvalidArgument("contract spec JSON is not an array".into()))?;
@@ -1261,8 +1335,10 @@ impl ForgePlugin for SpecPlugin {
 
     fn run(&self, matches: &ArgMatches, ctx: &ForgeContext) -> Result<()> {
         if let Some(("diff", diff_matches)) = matches.subcommand() {
-            if ctx.offline && (looks_like_contract_id(diff_matches.get_one::<String>("old").unwrap())
-                || looks_like_contract_id(diff_matches.get_one::<String>("new").unwrap())) {
+            if ctx.offline
+                && (looks_like_contract_id(diff_matches.get_one::<String>("old").unwrap())
+                    || looks_like_contract_id(diff_matches.get_one::<String>("new").unwrap()))
+            {
                 return Err(ForgeError::InvalidArgument(
                     "spec diff with contract IDs is unavailable in offline mode".into(),
                 ));
@@ -1270,7 +1346,9 @@ impl ForgePlugin for SpecPlugin {
             let network = NetworkArgs::resolve(
                 diff_matches.get_one::<String>("network").cloned(),
                 diff_matches.get_one::<String>("rpc-url").cloned(),
-                diff_matches.get_one::<String>("network-passphrase").cloned(),
+                diff_matches
+                    .get_one::<String>("network-passphrase")
+                    .cloned(),
             );
             // #399 — honour --no-cache for diff sources that are wasm files
             let no_cache = diff_matches.get_flag("no-cache");
@@ -1345,8 +1423,8 @@ impl ForgePlugin for SpecPlugin {
 
         let (source_label, interface) = match contract_id {
             Some(id) => {
-                let temp = tempfile::tempdir()
-                    .map_err(ForgeError::io("creating temporary directory"))?;
+                let temp =
+                    tempfile::tempdir().map_err(ForgeError::io("creating temporary directory"))?;
                 let fetched_wasm = temp.path().join("onchain.wasm");
                 fetch_onchain_wasm(id, &network, &fetched_wasm, timeout)?;
                 // On-chain wasm is temp; always skip cache (path changes each run)
@@ -1359,8 +1437,13 @@ impl ForgePlugin for SpecPlugin {
                     .map(|p| ctx.cwd.join(p))
                     .unwrap_or_else(|| ctx.cwd.clone());
                 let wasm_override = matches.get_one::<String>("wasm").map(|p| ctx.cwd.join(p));
-                let (wasm_path, output) =
-                    dump_interface(&dir, wasm_override.as_deref(), fetch_format, no_cache, timeout)?;
+                let (wasm_path, output) = dump_interface(
+                    &dir,
+                    wasm_override.as_deref(),
+                    fetch_format,
+                    no_cache,
+                    timeout,
+                )?;
                 let label = wasm_path.display().to_string();
                 resolved_wasm_path = Some(wasm_path);
                 (label, output)
@@ -1407,8 +1490,10 @@ impl ForgePlugin for SpecPlugin {
             }
             if let Some(parent) = out_path.parent() {
                 if !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(ForgeError::io(format!("creating directory {}", parent.display())))?;
+                    std::fs::create_dir_all(parent).map_err(ForgeError::io(format!(
+                        "creating directory {}",
+                        parent.display()
+                    )))?;
                 }
             }
             let mut content = interface.clone();
@@ -1434,8 +1519,8 @@ impl ForgePlugin for SpecPlugin {
             if show_count {
                 let counts = SpecCounts::from_spec_json(&interface);
                 // Parse the interface array so we can embed it alongside counts
-                let array: serde_json::Value = serde_json::from_str(&interface)
-                    .unwrap_or(serde_json::Value::Null);
+                let array: serde_json::Value =
+                    serde_json::from_str(&interface).unwrap_or(serde_json::Value::Null);
                 let obj = serde_json::json!({
                     "entrypoints": counts.entrypoints,
                     "custom_types": counts.custom_types,
@@ -1511,8 +1596,20 @@ mod tests {
         ]));
 
         let diff = diff_specs(&old, &new).unwrap();
-        assert_eq!(diff.breaking.iter().map(|change| change.function.as_str()).collect::<Vec<_>>(), ["change_me", "remove_me"]);
-        assert_eq!(diff.additive.iter().map(|change| change.function.as_str()).collect::<Vec<_>>(), ["new_one"]);
+        assert_eq!(
+            diff.breaking
+                .iter()
+                .map(|change| change.function.as_str())
+                .collect::<Vec<_>>(),
+            ["change_me", "remove_me"]
+        );
+        assert_eq!(
+            diff.additive
+                .iter()
+                .map(|change| change.function.as_str())
+                .collect::<Vec<_>>(),
+            ["new_one"]
+        );
         assert!(format_spec_diff(&diff).contains("BREAKING changed `change_me`"));
         assert!(format_spec_diff(&diff).contains("ADDITIVE added `new_one`"));
     }
@@ -1638,14 +1735,31 @@ mod tests {
 
     #[test]
     fn command_parses_diff_sources_and_network_options() {
-        let matches = SpecPlugin.command().try_get_matches_from(vec![
-            "spec", "diff", "old.json", "new.wasm", "--network", "localnet",
-        ]).unwrap();
+        let matches = SpecPlugin
+            .command()
+            .try_get_matches_from(vec![
+                "spec",
+                "diff",
+                "old.json",
+                "new.wasm",
+                "--network",
+                "localnet",
+            ])
+            .unwrap();
         let (name, diff) = matches.subcommand().unwrap();
         assert_eq!(name, "diff");
-        assert_eq!(diff.get_one::<String>("old").map(String::as_str), Some("old.json"));
-        assert_eq!(diff.get_one::<String>("new").map(String::as_str), Some("new.wasm"));
-        assert_eq!(diff.get_one::<String>("network").map(String::as_str), Some("localnet"));
+        assert_eq!(
+            diff.get_one::<String>("old").map(String::as_str),
+            Some("old.json")
+        );
+        assert_eq!(
+            diff.get_one::<String>("new").map(String::as_str),
+            Some("new.wasm")
+        );
+        assert_eq!(
+            diff.get_one::<String>("network").map(String::as_str),
+            Some("localnet")
+        );
     }
 
     #[test]
@@ -1664,9 +1778,9 @@ mod tests {
             "",
             "CAAA",                                                      // too short
             "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", // 57 chars
-            "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", // account, not contract
-            "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!", // invalid char
-            "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1", // '1' is not base32
+            "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",  // account, not contract
+            "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!",  // invalid char
+            "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1",  // '1' is not base32
         ] {
             let err = validate_contract_id(bad).unwrap_err();
             assert!(
@@ -1720,19 +1834,31 @@ mod tests {
             timeout_secs: None,
         };
 
-        let m_md = cmd.clone().try_get_matches_from(vec!["spec", "--format", "md"]).unwrap();
+        let m_md = cmd
+            .clone()
+            .try_get_matches_from(vec!["spec", "--format", "md"])
+            .unwrap();
         assert_eq!(resolve_format(&m_md, &ctx).unwrap(), SpecFormat::Markdown);
 
-        let m_json = cmd.clone().try_get_matches_from(vec!["spec", "--format", "json"]).unwrap();
+        let m_json = cmd
+            .clone()
+            .try_get_matches_from(vec!["spec", "--format", "json"])
+            .unwrap();
         assert_eq!(resolve_format(&m_json, &ctx).unwrap(), SpecFormat::Json);
 
-        let m_rust = cmd.clone().try_get_matches_from(vec!["spec", "--format", "rust"]).unwrap();
+        let m_rust = cmd
+            .clone()
+            .try_get_matches_from(vec!["spec", "--format", "rust"])
+            .unwrap();
         assert_eq!(resolve_format(&m_rust, &ctx).unwrap(), SpecFormat::Rust);
 
         let mut ctx_json = ctx;
         ctx_json.json = true;
         let m_default = cmd.try_get_matches_from(vec!["spec"]).unwrap();
-        assert_eq!(resolve_format(&m_default, &ctx_json).unwrap(), SpecFormat::Json);
+        assert_eq!(
+            resolve_format(&m_default, &ctx_json).unwrap(),
+            SpecFormat::Json
+        );
     }
 
     #[test]
@@ -1812,10 +1938,7 @@ mod tests {
         let json = serde_json::to_string(&spec_json).unwrap();
         let result = find_entrypoint_in_spec(&json, "transfer").unwrap();
         let entry = result.unwrap();
-        assert_eq!(
-            entry["function_v0"]["name"].as_str().unwrap(),
-            "transfer"
-        );
+        assert_eq!(entry["function_v0"]["name"].as_str().unwrap(), "transfer");
     }
 
     #[test]
@@ -1954,19 +2077,28 @@ mod tests {
 
     #[test]
     fn spec_counts_summary_line_plural() {
-        let c = SpecCounts { entrypoints: 2, custom_types: 3 };
+        let c = SpecCounts {
+            entrypoints: 2,
+            custom_types: 3,
+        };
         assert_eq!(c.summary_line(), "2 entrypoints, 3 custom types");
     }
 
     #[test]
     fn spec_counts_summary_line_singular() {
-        let c = SpecCounts { entrypoints: 1, custom_types: 1 };
+        let c = SpecCounts {
+            entrypoints: 1,
+            custom_types: 1,
+        };
         assert_eq!(c.summary_line(), "1 entrypoint, 1 custom type");
     }
 
     #[test]
     fn spec_counts_summary_line_zero() {
-        let c = SpecCounts { entrypoints: 0, custom_types: 0 };
+        let c = SpecCounts {
+            entrypoints: 0,
+            custom_types: 0,
+        };
         assert_eq!(c.summary_line(), "0 entrypoints, 0 custom types");
     }
 
@@ -2016,7 +2148,11 @@ mod tests {
         std::fs::write(&wasm, b"\0asm\x01").unwrap();
 
         // Store a cache entry with the current mtime
-        cache_store(&wasm, SpecFormat::Json, r#"[{"function_v0":{"name":"foo","inputs":[],"outputs":[]}}]"#);
+        cache_store(
+            &wasm,
+            SpecFormat::Json,
+            r#"[{"function_v0":{"name":"foo","inputs":[],"outputs":[]}}]"#,
+        );
         // Overwrite the file to change mtime
         std::thread::sleep(std::time::Duration::from_millis(10));
         std::fs::write(&wasm, b"\0asm\x02").unwrap();
@@ -2057,7 +2193,11 @@ mod tests {
         let wasm = tmp.path().join("multi.wasm");
         std::fs::write(&wasm, b"\0asm multi").unwrap();
 
-        cache_store(&wasm, SpecFormat::Json, r#"[{"function_v0":{"name":"json","inputs":[],"outputs":[]}}]"#);
+        cache_store(
+            &wasm,
+            SpecFormat::Json,
+            r#"[{"function_v0":{"name":"json","inputs":[],"outputs":[]}}]"#,
+        );
         cache_store(&wasm, SpecFormat::Rust, "fn json() -> ();");
 
         let json_hit = cache_lookup(&wasm, SpecFormat::Json);
@@ -2127,7 +2267,10 @@ mod tests {
         let wasm = Path::new("/tmp/demo.wasm");
         // Upper-case variant of a no-interface hint
         let err = classify_stellar_error(wasm, "No Contract Spec found");
-        assert!(err.to_string().contains("no Soroban interface section"), "{err}");
+        assert!(
+            err.to_string().contains("no Soroban interface section"),
+            "{err}"
+        );
 
         // Mixed case of a corrupt hint
         let err2 = classify_stellar_error(wasm, "Invalid Magic bytes in header");
@@ -2293,13 +2436,18 @@ mod tests {
         let result: soroban_forge_core::Result<()> = {
             let force = false;
             if out_file.is_file() && !force {
-                Err(soroban_forge_core::ForgeError::AlreadyExists(out_file.clone()))
+                Err(soroban_forge_core::ForgeError::AlreadyExists(
+                    out_file.clone(),
+                ))
             } else {
                 Ok(())
             }
         };
         assert!(
-            matches!(result, Err(soroban_forge_core::ForgeError::AlreadyExists(_))),
+            matches!(
+                result,
+                Err(soroban_forge_core::ForgeError::AlreadyExists(_))
+            ),
             "expected AlreadyExists error"
         );
         // Original content is preserved

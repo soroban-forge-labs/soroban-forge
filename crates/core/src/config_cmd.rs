@@ -156,7 +156,9 @@ mod tests {
             Some(config_path.as_path())
         );
         assert_eq!(
-            ctx.config.as_ref().and_then(|config| config.project.name.as_deref()),
+            ctx.config
+                .as_ref()
+                .and_then(|config| config.project.name.as_deref()),
             Some("ancestor-project")
         );
         assert_eq!(

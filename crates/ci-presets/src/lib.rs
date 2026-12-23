@@ -155,7 +155,10 @@ fn insert_step_template(
             "template step `{name}` has no YAML step"
         )));
     }
-    if steps.insert(name.clone(), body.trim_end().to_string()).is_some() {
+    if steps
+        .insert(name.clone(), body.trim_end().to_string())
+        .is_some()
+    {
         return Err(ForgeError::InvalidArgument(format!(
             "template step `{name}` is defined more than once"
         )));
@@ -244,8 +247,9 @@ fn render_preset(
             let override_rendered = render_str(template, vars);
             output.push_str(&indent_step(&override_rendered, step_indent, marker)?);
         } else if override_path.exists() {
-            let override_contents = std::fs::read_to_string(&override_path)
-                .map_err(ForgeError::io(format!("reading {}", override_path.display())))?;
+            let override_contents = std::fs::read_to_string(&override_path).map_err(
+                ForgeError::io(format!("reading {}", override_path.display())),
+            )?;
             let override_rendered = render_str(&override_contents, vars);
             output.push_str(&indent_step(&override_rendered, step_indent, marker)?);
         } else {
@@ -311,7 +315,9 @@ pub struct GenerateOptions {
 pub fn validate_msrv(msrv: &str) -> Result<()> {
     let parts: Vec<&str> = msrv.split('.').collect();
     let is_valid = match parts.len() {
-        2 | 3 => parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())),
+        2 | 3 => parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())),
         _ => false,
     };
     if !is_valid {
@@ -345,7 +351,11 @@ pub fn generate(
 
     if !opts.step_overrides.is_empty() {
         let known = known_step_markers(provider_dir);
-        if let Some(unknown) = opts.step_overrides.keys().find(|name| !known.contains(name)) {
+        if let Some(unknown) = opts
+            .step_overrides
+            .keys()
+            .find(|name| !known.contains(name))
+        {
             return Err(ForgeError::InvalidArgument(format!(
                 "unknown ci-init-step `{unknown}` for provider `{provider}` (known steps: {})",
                 known.join(", ")
@@ -648,11 +658,21 @@ fn print_diff(path: &Path, generated: &str) -> Result<()> {
         .write_all(generated.as_bytes())
         .map_err(ForgeError::io(format!("writing {}", temp_path.display())))?;
 
-    let left = if path.exists() { path } else { Path::new("/dev/null") };
+    let left = if path.exists() {
+        path
+    } else {
+        Path::new("/dev/null")
+    };
     let mut cmd = std::process::Command::new("diff");
-    cmd.arg("-u").arg("--label").arg("generated").arg("--label").arg(path.to_string_lossy().as_ref());
+    cmd.arg("-u")
+        .arg("--label")
+        .arg("generated")
+        .arg("--label")
+        .arg(path.to_string_lossy().as_ref());
     cmd.arg(left).arg(&temp_path);
-    let output = cmd.output().map_err(|error| diff_spawn_error(path, error))?;
+    let output = cmd
+        .output()
+        .map_err(|error| diff_spawn_error(path, error))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     print!("\n--- {} ---\n{stdout}", path.display());
     std::fs::remove_file(&temp_path).ok();
@@ -724,11 +744,9 @@ impl ForgePlugin for CiPresetsPlugin {
             .get_one::<u64>("max-size")
             .copied()
             .or_else(|| {
-                ctx.config.as_ref().and_then(|c| {
-                    c.defaults
-                        .ci_init
-                        .max_size
-                })
+                ctx.config
+                    .as_ref()
+                    .and_then(|c| c.defaults.ci_init.max_size)
             })
             .unwrap_or(DEFAULT_MAX_SIZE);
         let step_overrides = match matches.get_one::<String>("template") {
@@ -801,7 +819,16 @@ impl ForgePlugin for CiPresetsPlugin {
 
         if diff_only {
             for provider in &providers {
-                generate(&dir, provider, &name, opts.deploy, release, &opts, force, true)?;
+                generate(
+                    &dir,
+                    provider,
+                    &name,
+                    opts.deploy,
+                    release,
+                    &opts,
+                    force,
+                    true,
+                )?;
             }
             return Ok(());
         }
@@ -809,7 +836,16 @@ impl ForgePlugin for CiPresetsPlugin {
         if ctx.json {
             let mut results = Vec::new();
             for provider in &providers {
-                let written = generate(&dir, provider, &name, opts.deploy, release, &opts, force, false)?;
+                let written = generate(
+                    &dir,
+                    provider,
+                    &name,
+                    opts.deploy,
+                    release,
+                    &opts,
+                    force,
+                    false,
+                )?;
                 results.push(serde_json::json!({
                     "provider": provider,
                     "project_name": name,
@@ -824,9 +860,21 @@ impl ForgePlugin for CiPresetsPlugin {
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
         } else {
             for provider in &providers {
-                let written = generate(&dir, provider, &name, opts.deploy, release, &opts, force, false)?;
+                let written = generate(
+                    &dir,
+                    provider,
+                    &name,
+                    opts.deploy,
+                    release,
+                    &opts,
+                    force,
+                    false,
+                )?;
                 if !ctx.quiet {
-                    print!("{}", format_report(provider, &name, &written, release, &opts));
+                    print!(
+                        "{}",
+                        format_report(provider, &name, &written, release, &opts)
+                    );
                 }
             }
         }
@@ -889,10 +937,8 @@ mod tests {
 
     #[test]
     fn diff_only_generate_does_not_write_files() {
-        let tmp = std::env::temp_dir().join(format!(
-            "soroban-forge-ci-diff-test-{}",
-            std::process::id()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("soroban-forge-ci-diff-test-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let result = generate(
             &tmp,
@@ -943,7 +989,9 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
         assert_eq!(
             default_written,
@@ -968,7 +1016,9 @@ mod tests {
                 coverage: true,
                 ..Default::default()
             },
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
         assert!(coverage_written
             .iter()
@@ -984,9 +1034,9 @@ mod tests {
     #[test]
     fn github_step_override_is_applied_again_when_force_regenerating() {
         let dir = tempfile::tempdir().unwrap();
-        let override_path = dir.path().join(
-            ".soroban-forge/ci-overrides/github/build-test/build-and-test/rust-cache.yml",
-        );
+        let override_path = dir
+            .path()
+            .join(".soroban-forge/ci-overrides/github/build-test/build-and-test/rust-cache.yml");
         std::fs::create_dir_all(override_path.parent().unwrap()).unwrap();
         std::fs::write(
             &override_path,
@@ -1002,14 +1052,14 @@ mod tests {
             false,
             false,
             &opts,
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
 
         let workflow_path = dir.path().join(".github/workflows/build-test.yml");
         let generated = std::fs::read_to_string(&workflow_path).unwrap();
-        assert!(
-            generated.contains("key: custom-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}")
-        );
+        assert!(generated.contains("key: custom-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}"));
         assert!(!generated.contains("ci-init-step:"));
 
         std::fs::write(&workflow_path, "stale generated workflow\n").unwrap();
@@ -1020,13 +1070,13 @@ mod tests {
             false,
             false,
             &opts,
-            true, false,)
+            true,
+            false,
+        )
         .unwrap();
 
         let regenerated = std::fs::read_to_string(workflow_path).unwrap();
-        assert!(
-            regenerated.contains("key: custom-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}")
-        );
+        assert!(regenerated.contains("key: custom-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}"));
         assert!(!regenerated.contains("stale generated workflow"));
     }
 
@@ -1062,7 +1112,9 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
         assert_eq!(written, vec!["azure-pipelines.yml"]);
         let contents = std::fs::read_to_string(dir.path().join("azure-pipelines.yml")).unwrap();
@@ -1086,7 +1138,9 @@ mod tests {
                 max_size: Some(32_768),
                 ..base_opts()
             },
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
         assert_eq!(written, vec!["Jenkinsfile"]);
 
@@ -1097,9 +1151,8 @@ mod tests {
         assert!(contents.contains("stage('Build')"));
         assert!(contents.contains("stage('Test')"));
         assert!(contents.contains("stage('Size Check')"));
-        assert!(contents.contains(
-            "rustup toolchain install stable --profile minimal --target wasm32v1-none"
-        ));
+        assert!(contents
+            .contains("rustup toolchain install stable --profile minimal --target wasm32v1-none"));
         assert!(contents.contains("cargo +stable build --target wasm32v1-none --release"));
         assert!(contents.contains("cargo +stable test"));
         assert!(contents.contains("MAX_WASM_BYTES = '32768'"));
@@ -1123,7 +1176,9 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
         assert_eq!(written, vec!["bitbucket-pipelines.yml"]);
     }
@@ -1138,7 +1193,9 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
         assert_eq!(written, vec![".woodpecker.yml"]);
         let contents = std::fs::read_to_string(dir.path().join(".woodpecker.yml")).unwrap();
@@ -1159,7 +1216,9 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
         assert_eq!(written, vec![".buildkite/pipeline.yml"]);
         let contents = std::fs::read_to_string(dir.path().join(".buildkite/pipeline.yml")).unwrap();
@@ -1260,7 +1319,9 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
         let contents = std::fs::read_to_string(dir.path().join(".buildkite/pipeline.yml")).unwrap();
         assert_valid_buildkite_pipeline(&contents);
@@ -1274,9 +1335,22 @@ mod tests {
     #[test]
     fn github_release_preset_is_emitted_when_requested() {
         let dir = tempfile::tempdir().unwrap();
-        let written = generate(dir.path(), "github", "my-contract", false, true, &base_opts(), false, false,).unwrap();
-        assert!(written.iter().any(|path| path == ".github/workflows/release.yml"));
-        let contents = std::fs::read_to_string(dir.path().join(".github/workflows/release.yml")).unwrap();
+        let written = generate(
+            dir.path(),
+            "github",
+            "my-contract",
+            false,
+            true,
+            &base_opts(),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(written
+            .iter()
+            .any(|path| path == ".github/workflows/release.yml"));
+        let contents =
+            std::fs::read_to_string(dir.path().join(".github/workflows/release.yml")).unwrap();
         assert!(contents.contains("cargo build --target wasm32v1-none --release --locked"));
         assert!(contents.contains(
             "softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2"
@@ -1291,8 +1365,19 @@ mod tests {
     #[test]
     fn github_release_preset_signs_after_reproducibility_checks() {
         let dir = tempfile::tempdir().unwrap();
-        generate(dir.path(), "github", "my-contract", false, true, &base_opts(), false, false,).unwrap();
-        let contents = std::fs::read_to_string(dir.path().join(".github/workflows/release.yml")).unwrap();
+        generate(
+            dir.path(),
+            "github",
+            "my-contract",
+            false,
+            true,
+            &base_opts(),
+            false,
+            false,
+        )
+        .unwrap();
+        let contents =
+            std::fs::read_to_string(dir.path().join(".github/workflows/release.yml")).unwrap();
         let doc: serde_yaml::Value = serde_yaml::from_str(&contents).expect("valid YAML");
         let steps = doc["jobs"]["build-and-release"]["steps"]
             .as_sequence()
@@ -1362,12 +1447,13 @@ mod tests {
                 deploy: true,
                 ..base_opts()
             },
-            false, false,)
-        .unwrap();
-        let contents = std::fs::read_to_string(
-            dir.path().join(".github/workflows/testnet-deploy.yml"),
+            false,
+            false,
         )
         .unwrap();
+        let contents =
+            std::fs::read_to_string(dir.path().join(".github/workflows/testnet-deploy.yml"))
+                .unwrap();
 
         // Must declare a pinned checksum variable.
         assert!(
@@ -1390,9 +1476,7 @@ mod tests {
         let sha256_pos = contents
             .find("sha256sum -c")
             .expect("sha256sum -c must be present");
-        let tar_pos = contents
-            .find("tar xz")
-            .expect("tar xz must be present");
+        let tar_pos = contents.find("tar xz").expect("tar xz must be present");
         assert!(
             sha256_pos < tar_pos,
             "sha256sum -c must precede tar extraction so a mismatch aborts before extraction"
@@ -1437,16 +1521,18 @@ mod tests {
 
     #[test]
     fn parse_providers_deduplicates() {
-        assert_eq!(
-            parse_providers("github,github").unwrap(),
-            vec!["github"]
-        );
+        assert_eq!(parse_providers("github,github").unwrap(), vec!["github"]);
     }
 
     #[test]
     fn parse_providers_rejects_unknown() {
-        let err = parse_providers("github,not-a-provider").unwrap_err().to_string();
-        assert!(err.contains("not-a-provider"), "error should name the bad provider: {err}");
+        let err = parse_providers("github,not-a-provider")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("not-a-provider"),
+            "error should name the bad provider: {err}"
+        );
     }
 
     #[test]
@@ -1469,7 +1555,9 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
         // gitlab
         let gitlab_written = generate(
@@ -1479,7 +1567,9 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
 
         // Each provider wrote at least one file.
@@ -1506,9 +1596,7 @@ mod tests {
         assert!(github_written
             .iter()
             .all(|p| p.starts_with(".github/workflows/")));
-        assert!(gitlab_written
-            .iter()
-            .all(|p| p == ".gitlab-ci.yml"));
+        assert!(gitlab_written.iter().all(|p| p == ".gitlab-ci.yml"));
     }
 
     /// Shared flags (--deploy, --matrix, etc.) apply uniformly across all requested providers.
@@ -1532,9 +1620,18 @@ mod tests {
         // Both github and gitlab files must exist on disk.
         let wf_dir = dir.path().join(".github/workflows");
         assert!(wf_dir.join("build-test.yml").exists());
-        assert!(wf_dir.join("testnet-deploy.yml").exists(), "deploy flag should apply to github");
-        assert!(wf_dir.join("build-test-matrix.yml").exists(), "matrix flag should apply to github");
-        assert!(dir.path().join(".gitlab-ci.yml").exists(), "gitlab preset should be generated");
+        assert!(
+            wf_dir.join("testnet-deploy.yml").exists(),
+            "deploy flag should apply to github"
+        );
+        assert!(
+            wf_dir.join("build-test-matrix.yml").exists(),
+            "matrix flag should apply to github"
+        );
+        assert!(
+            dir.path().join(".gitlab-ci.yml").exists(),
+            "gitlab preset should be generated"
+        );
     }
 
     // ── --remove tests ─────────────────────────────────────────────────────
@@ -1551,16 +1648,25 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false, false,)
+            false,
+            false,
+        )
         .unwrap();
         // Confirm the files are on disk.
         for rel in &written {
-            assert!(dir.path().join(rel).exists(), "{rel} should exist after generate");
+            assert!(
+                dir.path().join(rel).exists(),
+                "{rel} should exist after generate"
+            );
         }
 
         // Now remove them.
         let removed = remove(dir.path(), "github", false).unwrap();
-        assert_eq!(removed.len(), written.len(), "all generated files should be removed");
+        assert_eq!(
+            removed.len(),
+            written.len(),
+            "all generated files should be removed"
+        );
         for rel in &written {
             assert!(
                 !dir.path().join(rel).exists(),
@@ -1633,7 +1739,17 @@ mod tests {
     fn remove_preserves_unrelated_user_files() {
         let dir = tempfile::tempdir().unwrap();
         let opts = GenerateOptions::default();
-        let written = generate(dir.path(), "github", "demo", false, false, &opts, false, false,).unwrap();
+        let written = generate(
+            dir.path(),
+            "github",
+            "demo",
+            false,
+            false,
+            &opts,
+            false,
+            false,
+        )
+        .unwrap();
         assert!(!written.is_empty());
 
         let wf_dir = dir.path().join(".github/workflows");
@@ -1651,7 +1767,17 @@ mod tests {
     fn remove_deletes_gitlab_preset_files() {
         let dir = tempfile::tempdir().unwrap();
         let opts = GenerateOptions::default();
-        let written = generate(dir.path(), "gitlab", "demo", false, false, &opts, false, false,).unwrap();
+        let written = generate(
+            dir.path(),
+            "gitlab",
+            "demo",
+            false,
+            false,
+            &opts,
+            false,
+            false,
+        )
+        .unwrap();
         assert_eq!(written, vec![".gitlab-ci.yml".to_string()]);
         assert!(dir.path().join(".gitlab-ci.yml").exists());
 
@@ -1663,8 +1789,17 @@ mod tests {
     #[test]
     fn remove_deletes_jenkins_preset_file() {
         let dir = tempfile::tempdir().unwrap();
-        let written = generate(dir.path(), "jenkins", "demo", false, false, &base_opts(), false, false,)
-            .unwrap();
+        let written = generate(
+            dir.path(),
+            "jenkins",
+            "demo",
+            false,
+            false,
+            &base_opts(),
+            false,
+            false,
+        )
+        .unwrap();
         assert_eq!(written, vec!["Jenkinsfile"]);
         assert!(dir.path().join("Jenkinsfile").exists());
 

@@ -15,7 +15,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, symbol_short, token, Address, Env,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
+    symbol_short, token, Address, Env,
 };
 
 #[contracterror]
@@ -185,9 +186,7 @@ impl VestingContract {
         let unvested = total_amount - vested;
 
         env.storage().instance().set(&DataKey::Revoked, &true);
-        env.storage()
-            .instance()
-            .set(&DataKey::TotalAmount, &vested);
+        env.storage().instance().set(&DataKey::TotalAmount, &vested);
         env.storage()
             .instance()
             .set(&DataKey::End, &env.ledger().timestamp());
@@ -309,8 +308,7 @@ impl VestingContract {
     /// Transfers the newly vested amount (since the last claim) to the
     /// beneficiary. Can be called multiple times.
     pub fn claim(env: Env) -> i128 {
-        let beneficiary: Address =
-            env.storage().instance().get(&DataKey::Beneficiary).unwrap();
+        let beneficiary: Address = env.storage().instance().get(&DataKey::Beneficiary).unwrap();
         beneficiary.require_auth();
         extend_instance_ttl(&env);
 
@@ -326,11 +324,7 @@ impl VestingContract {
 
         let token: Address = env.storage().instance().get(&DataKey::Token).unwrap();
         let client = token::Client::new(&env, &token);
-        client.transfer(
-            &env.current_contract_address(),
-            &beneficiary,
-            &claimable,
-        );
+        client.transfer(&env.current_contract_address(), &beneficiary, &claimable);
 
         env.events()
             .publish((symbol_short!("claim"), beneficiary), claimable);

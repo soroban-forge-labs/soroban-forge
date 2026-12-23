@@ -35,10 +35,7 @@ fn sign(env: &Env, key_index: usize, payload: &BytesN<32>) -> AccSignature {
         let key = &keys[key_index];
         AccSignature {
             public_key: BytesN::from_array(env, &key.verifying_key().to_bytes()),
-            signature: BytesN::from_array(
-                env,
-                &key.sign(payload.to_array().as_slice()).to_bytes(),
-            ),
+            signature: BytesN::from_array(env, &key.sign(payload.to_array().as_slice()).to_bytes()),
         }
     })
 }
@@ -214,4 +211,3 @@ fn rotate_signers_replaces_signers_and_threshold() {
     client.rotate_signers(&new_signers, &1);
     assert_eq!(client.threshold(), 1);
 }
-

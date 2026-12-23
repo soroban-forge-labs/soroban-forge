@@ -7,7 +7,8 @@
 
 #![no_std]
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, token, Address, Env,
+    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, token,
+    Address, Env,
 };
 
 #[contracterror]
@@ -37,7 +38,6 @@ pub enum Error {
 pub const MAX_DURATION_SECONDS: u64 = 10 * 365 * 24 * 60 * 60;
 /// Maximum allowed anti-sniping extension window in seconds (~1 year).
 pub const MAX_EXTENSION_WINDOW_SECONDS: u64 = 365 * 24 * 60 * 60;
-
 
 /// Ledgers per day, assuming ~5s per ledger.
 pub const DAY_IN_LEDGERS: u32 = 17_280;

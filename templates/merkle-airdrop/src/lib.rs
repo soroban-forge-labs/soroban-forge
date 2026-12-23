@@ -41,7 +41,6 @@ pub enum Error {
     NoPendingAdmin = 8,
 }
 
-
 /// Claim markers are persistent (they must outlive the instance), so they are
 /// bumped past the archival threshold as they are written.
 const CLAIM_TTL_THRESHOLD: u32 = 518_400; // ~30 days of ledgers

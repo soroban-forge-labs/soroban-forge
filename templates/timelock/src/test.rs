@@ -1,8 +1,12 @@
 #![cfg(test)]
 
 use super::*;
-use soroban_sdk::testutils::{AuthorizedFunction};
-use soroban_sdk::{contract, contractimpl, symbol_short, testutils::{Address as _, Ledger as _}, vec, Address, BytesN, Env, IntoVal, Symbol, Val, Vec};
+use soroban_sdk::testutils::AuthorizedFunction;
+use soroban_sdk::{
+    contract, contractimpl, symbol_short,
+    testutils::{Address as _, Ledger as _},
+    vec, Address, BytesN, Env, IntoVal, Symbol, Val, Vec,
+};
 
 /// Every event published so far as `(contract, topics, data)` tuples.
 ///
@@ -11,12 +15,18 @@ use soroban_sdk::{contract, contractimpl, symbol_short, testutils::{Address as _
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -30,14 +40,15 @@ fn all_events(
     out
 }
 
-
 #[contract]
 pub struct MockTargetContract;
 
 #[contractimpl]
 impl MockTargetContract {
     pub fn set_value(env: Env, new_val: u32) -> u32 {
-        env.storage().instance().set(&symbol_short!("val"), &new_val);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("val"), &new_val);
         new_val
     }
 
@@ -172,13 +183,9 @@ fn test_queue_and_execute_after_delay() {
     assert_eq!(ctx.target.get_value(), 0);
 
     // 4. Executor executes the operation
-    let _ = ctx.timelock.execute(
-        &ctx.executor,
-        &ctx.target_id,
-        &fn_name,
-        &args,
-        &salt,
-    );
+    let _ = ctx
+        .timelock
+        .execute(&ctx.executor, &ctx.target_id, &fn_name, &args, &salt);
 
     // Operation is now Executed
     assert_eq!(
@@ -217,13 +224,8 @@ fn test_early_execute_rejection() {
         .with_mut(|li| li.timestamp = start_ts + ctx.min_delay - 1);
 
     // Early execute must be rejected with TimelockError::NotReady (#7)
-    ctx.timelock.execute(
-        &ctx.executor,
-        &ctx.target_id,
-        &fn_name,
-        &args,
-        &salt,
-    );
+    ctx.timelock
+        .execute(&ctx.executor, &ctx.target_id, &fn_name, &args, &salt);
 }
 
 #[test]
@@ -291,13 +293,8 @@ fn test_cannot_execute_cancelled_operation() {
         .with_mut(|li| li.timestamp = start_ts + ctx.min_delay + 100);
 
     // Attempting to execute cancelled operation fails with AlreadyCancelled (#9)
-    ctx.timelock.execute(
-        &ctx.executor,
-        &ctx.target_id,
-        &fn_name,
-        &args,
-        &salt,
-    );
+    ctx.timelock
+        .execute(&ctx.executor, &ctx.target_id, &fn_name, &args, &salt);
 }
 
 #[test]
@@ -311,14 +308,8 @@ fn test_delay_below_minimum_rejected() {
     let salt: BytesN<32> = BytesN::from_array(&env, &[5u8; 32]);
 
     // Delay 100 is less than min_delay 86_400
-    ctx.timelock.queue(
-        &ctx.proposer,
-        &ctx.target_id,
-        &fn_name,
-        &args,
-        &100,
-        &salt,
-    );
+    ctx.timelock
+        .queue(&ctx.proposer, &ctx.target_id, &fn_name, &args, &100, &salt);
 }
 
 #[test]
@@ -368,13 +359,8 @@ fn test_unauthorized_executor_rejected() {
         .with_mut(|li| li.timestamp = start_ts + ctx.min_delay);
 
     // Mallory is not an executor
-    ctx.timelock.execute(
-        &ctx.mallory,
-        &ctx.target_id,
-        &fn_name,
-        &args,
-        &salt,
-    );
+    ctx.timelock
+        .execute(&ctx.mallory, &ctx.target_id, &fn_name, &args, &salt);
 }
 
 #[test]
@@ -480,7 +466,9 @@ fn test_storage_survives_past_the_default_ttl() {
 
     let instance_ttl = || env.as_contract(&ctx.contract_id, || env.storage().instance().get_ttl());
     let persistent_ttl = |key: DataKey| {
-        env.as_contract(&ctx.contract_id, || env.storage().persistent().get_ttl(&key))
+        env.as_contract(&ctx.contract_id, || {
+            env.storage().persistent().get_ttl(&key)
+        })
     };
 
     // Inspect before advancing so recording-mode auto-restore cannot mask an expired entry.
@@ -635,13 +623,9 @@ fn test_batch_lifecycle_publishes_contractevents() {
         },
     ];
     let salt: BytesN<32> = BytesN::from_array(&env, &[11u8; 32]);
-    let op_id = ctx.timelock.queue_batch(
-        &ctx.proposer,
-        &calls,
-        &ctx.min_delay,
-        &None,
-        &salt,
-    );
+    let op_id = ctx
+        .timelock
+        .queue_batch(&ctx.proposer, &calls, &ctx.min_delay, &None, &salt);
     let expected = (
         ctx.contract_id.clone(),
         (symbol_short!("queue"), op_id.clone()).into_val(&env),

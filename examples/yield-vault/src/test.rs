@@ -2,11 +2,12 @@
 
 use super::*;
 use soroban_sdk::{
+    symbol_short,
     testutils::{
         storage::Instance as _, storage::Persistent as _, Address as _, Events as _, Ledger,
     },
     token::{Client as TokenClient, StellarAssetClient},
-    symbol_short, Address, Env, IntoVal, Val, Vec,
+    Address, Env, IntoVal, Val, Vec,
 };
 
 /// Every event published so far as `(contract, topics, data)` tuples.
@@ -16,12 +17,18 @@ use soroban_sdk::{
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -35,13 +42,7 @@ fn all_events(
     out
 }
 
-
-fn assert_last_vault_event(
-    env: &Env,
-    contract_id: &Address,
-    topics: Vec<Val>,
-    data: Val,
-) {
+fn assert_last_vault_event(env: &Env, contract_id: &Address, topics: Vec<Val>, data: Val) {
     let events = all_events(&env);
     // Val has no PartialEq; host Vecs compare their elements by value.
     assert_eq!(
@@ -296,7 +297,8 @@ fn test_approve_and_transfer_from() {
     ctx.vault.approve(&ctx.alice, &ctx.bob, &150);
     assert_eq!(ctx.vault.allowance(&ctx.alice, &ctx.bob), 150);
 
-    ctx.vault.transfer_from(&ctx.bob, &ctx.alice, &ctx.bob, &100);
+    ctx.vault
+        .transfer_from(&ctx.bob, &ctx.alice, &ctx.bob, &100);
     assert_eq!(ctx.vault.balance_of(&ctx.alice), 400);
     assert_eq!(ctx.vault.balance_of(&ctx.bob), 100);
     assert_eq!(ctx.vault.allowance(&ctx.alice, &ctx.bob), 50);
@@ -309,7 +311,8 @@ fn test_transfer_from_without_allowance_fails() {
     let ctx = setup(&env);
 
     ctx.vault.deposit(&ctx.alice, &500);
-    ctx.vault.transfer_from(&ctx.bob, &ctx.alice, &ctx.bob, &100);
+    ctx.vault
+        .transfer_from(&ctx.bob, &ctx.alice, &ctx.bob, &100);
 }
 
 #[test]
@@ -399,8 +402,7 @@ fn test_event_emitting_entrypoints_publish_exact_events() {
         70_i128.into_val(&env),
     );
 
-    ctx.vault
-        .transfer_from(&spender, &ctx.alice, &ctx.bob, &50);
+    ctx.vault.transfer_from(&spender, &ctx.alice, &ctx.bob, &50);
     assert_last_vault_event(
         &env,
         &ctx.contract_id,

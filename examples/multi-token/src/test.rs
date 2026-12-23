@@ -1,6 +1,6 @@
 use super::*;
-use soroban_sdk::testutils::{AuthorizedFunction};
 use soroban_sdk::testutils::storage::Instance as _;
+use soroban_sdk::testutils::AuthorizedFunction;
 use soroban_sdk::testutils::{Address as _, Ledger};
 use soroban_sdk::{symbol_short, vec, Address, Env, IntoVal, String};
 
@@ -9,10 +9,13 @@ use soroban_sdk::{symbol_short, vec, Address, Env, IntoVal, String};
 fn assert_last_event_is(env: &Env, contract: &Address, expected: &impl soroban_sdk::Event) {
     use soroban_sdk::testutils::Events as _;
     let events = env.events().all().filter_by_contract(contract);
-    let last = events.events().last().cloned().expect("expected at least one event");
+    let last = events
+        .events()
+        .last()
+        .cloned()
+        .expect("expected at least one event");
     assert_eq!(last, expected.to_xdr(env, contract));
 }
-
 
 /// Every event published so far as `(contract, topics, data)` tuples.
 ///
@@ -21,12 +24,18 @@ fn assert_last_event_is(env: &Env, contract: &Address, expected: &impl soroban_s
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -40,13 +49,16 @@ fn all_events(
     out
 }
 
-
 fn setup(env: &Env) -> (MultiTokenContractClient<'_>, Address) {
     env.mock_all_auths();
     let admin = Address::generate(env);
     let contract_id = env.register(
         MultiTokenContract,
-        (admin.clone(), String::from_str(env, "Forge Multi-Token"), String::from_str(env, "FMT")),
+        (
+            admin.clone(),
+            String::from_str(env, "Forge Multi-Token"),
+            String::from_str(env, "FMT"),
+        ),
     );
     (MultiTokenContractClient::new(env, &contract_id), admin)
 }
@@ -67,7 +79,16 @@ fn mint_across_multiple_ids() {
     let id = mt.address.clone();
     let alice = Address::generate(&env);
     mt.mint(&alice, &1, &100);
-    assert!(env.auths().iter().any(|(address, invocation)| address == &admin && invocation.function == AuthorizedFunction::Contract((id.clone(), symbol_short!("mint"), (&alice, &1_u32, &100_i128).into_val(&env)))));
+    assert!(env
+        .auths()
+        .iter()
+        .any(|(address, invocation)| address == &admin
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    id.clone(),
+                    symbol_short!("mint"),
+                    (&alice, &1_u32, &100_i128).into_val(&env)
+                ))));
     mt.mint(&alice, &2, &50);
     mt.mint(&alice, &3, &1);
     assert_eq!(mt.balance_of(&alice, &1), 100);
@@ -128,7 +149,16 @@ fn mint_batch_across_multiple_ids() {
     let ids = vec![&env, 1u32, 2u32, 3u32];
     let amounts = vec![&env, 10i128, 20i128, 30i128];
     mt.mint_batch(&alice, &ids, &amounts);
-    assert!(env.auths().iter().any(|(address, invocation)| address == &admin && invocation.function == AuthorizedFunction::Contract((id.clone(), soroban_sdk::Symbol::new(&env, "mint_batch"), (&alice, &ids, &amounts).into_val(&env)))));
+    assert!(env
+        .auths()
+        .iter()
+        .any(|(address, invocation)| address == &admin
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    id.clone(),
+                    soroban_sdk::Symbol::new(&env, "mint_batch"),
+                    (&alice, &ids, &amounts).into_val(&env)
+                ))));
     assert_eq!(mt.balance_of(&alice, &1), 10);
     assert_eq!(mt.balance_of(&alice, &2), 20);
     assert_eq!(mt.balance_of(&alice, &3), 30);
@@ -243,7 +273,11 @@ fn instance_storage_outlives_the_default_ttl() {
     assert_eq!(mt.balance_of(&alice, &1), 10);
 
     let ttl = env.as_contract(&mt.address, || env.storage().instance().get_ttl());
-    assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+    assert!(
+        ttl >= INSTANCE_TTL_THRESHOLD,
+        "instance TTL was not extended: {}",
+        ttl
+    );
 }
 
 #[test]
@@ -288,7 +322,14 @@ fn non_pending_address_cannot_accept() {
     use soroban_sdk::IntoVal as _;
     let env = Env::default();
     let admin = Address::generate(&env);
-    let contract_id = env.register(MultiTokenContract, (admin.clone(), String::from_str(&env, "Forge Multi-Token"), String::from_str(&env, "FMT")));
+    let contract_id = env.register(
+        MultiTokenContract,
+        (
+            admin.clone(),
+            String::from_str(&env, "Forge Multi-Token"),
+            String::from_str(&env, "FMT"),
+        ),
+    );
     let client = MultiTokenContractClient::new(&env, &contract_id);
     let new_admin = Address::generate(&env);
     // Authorize only the proposal; the pending admin's auth is never granted.
@@ -334,7 +375,16 @@ fn single_and_batch_ops_publish_contractevents() {
     assert_eq!(all_events(&env), vec![&env, expected]);
 
     mt.transfer(&alice, &bob, &1, &40);
-    assert!(env.auths().iter().any(|(address, invocation)| address == &alice && invocation.function == AuthorizedFunction::Contract((id.clone(), symbol_short!("transfer"), (&alice, &bob, &1_u32, &40_i128).into_val(&env)))));
+    assert!(env
+        .auths()
+        .iter()
+        .any(|(address, invocation)| address == &alice
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    id.clone(),
+                    symbol_short!("transfer"),
+                    (&alice, &bob, &1_u32, &40_i128).into_val(&env)
+                ))));
     let expected = (
         id.clone(),
         (symbol_short!("transfer"), alice.clone(), bob.clone(), 1_u32).into_val(&env),
@@ -343,7 +393,16 @@ fn single_and_batch_ops_publish_contractevents() {
     assert_eq!(all_events(&env), vec![&env, expected]);
 
     mt.transfer_batch(&alice, &bob, &ids, &amounts);
-    assert!(env.auths().iter().any(|(address, invocation)| address == &alice && invocation.function == AuthorizedFunction::Contract((id.clone(), soroban_sdk::Symbol::new(&env, "transfer_batch"), (&alice, &bob, &ids, &amounts).into_val(&env)))));
+    assert!(env
+        .auths()
+        .iter()
+        .any(|(address, invocation)| address == &alice
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    id.clone(),
+                    soroban_sdk::Symbol::new(&env, "transfer_batch"),
+                    (&alice, &bob, &ids, &amounts).into_val(&env)
+                ))));
     let expected = (
         id.clone(),
         (symbol_short!("xferbatch"), alice.clone(), bob.clone()).into_val(&env),
@@ -352,7 +411,16 @@ fn single_and_batch_ops_publish_contractevents() {
     assert_eq!(all_events(&env), vec![&env, expected]);
 
     mt.burn(&bob, &1, &5);
-    assert!(env.auths().iter().any(|(address, invocation)| address == &bob && invocation.function == AuthorizedFunction::Contract((id.clone(), symbol_short!("burn"), (&bob, &1_u32, &5_i128).into_val(&env)))));
+    assert!(env
+        .auths()
+        .iter()
+        .any(|(address, invocation)| address == &bob
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    id.clone(),
+                    symbol_short!("burn"),
+                    (&bob, &1_u32, &5_i128).into_val(&env)
+                ))));
     let expected = (
         id.clone(),
         (symbol_short!("burn"), bob.clone(), 1_u32).into_val(&env),
@@ -361,7 +429,16 @@ fn single_and_batch_ops_publish_contractevents() {
     assert_eq!(all_events(&env), vec![&env, expected]);
 
     mt.burn_batch(&bob, &ids, &amounts);
-    assert!(env.auths().iter().any(|(address, invocation)| address == &bob && invocation.function == AuthorizedFunction::Contract((id.clone(), soroban_sdk::Symbol::new(&env, "burn_batch"), (&bob, &ids, &amounts).into_val(&env)))));
+    assert!(env
+        .auths()
+        .iter()
+        .any(|(address, invocation)| address == &bob
+            && invocation.function
+                == AuthorizedFunction::Contract((
+                    id.clone(),
+                    soroban_sdk::Symbol::new(&env, "burn_batch"),
+                    (&bob, &ids, &amounts).into_val(&env)
+                ))));
     let expected = (
         id,
         (symbol_short!("burnbatch"), bob.clone()).into_val(&env),
@@ -380,21 +457,49 @@ fn admin_transfer_events_are_published() {
     let new_admin = Address::generate(&env);
 
     client.propose_admin(&new_admin);
-    assert_last_event_is(&env, &id, &AdminProposed { admin: admin.clone(), new_admin: new_admin.clone() });
+    assert_last_event_is(
+        &env,
+        &id,
+        &AdminProposed {
+            admin: admin.clone(),
+            new_admin: new_admin.clone(),
+        },
+    );
     assert_eq!(client.pending_admin(), Some(new_admin.clone()));
     assert_eq!(client.admin(), admin);
 
     client.accept_admin();
-    assert_last_event_is(&env, &id, &AdminAccepted { old_admin: admin.clone(), new_admin: new_admin.clone() });
+    assert_last_event_is(
+        &env,
+        &id,
+        &AdminAccepted {
+            old_admin: admin.clone(),
+            new_admin: new_admin.clone(),
+        },
+    );
     assert_eq!(client.admin(), new_admin);
     assert_eq!(client.pending_admin(), None);
 
     let third_admin = Address::generate(&env);
     client.propose_admin(&third_admin);
-    assert_last_event_is(&env, &id, &AdminProposed { admin: new_admin.clone(), new_admin: third_admin.clone() });
+    assert_last_event_is(
+        &env,
+        &id,
+        &AdminProposed {
+            admin: new_admin.clone(),
+            new_admin: third_admin.clone(),
+        },
+    );
 
     client.cancel_admin_proposal();
-    assert_last_event_is(&env, &id, &AdminProposalCancelled { admin: new_admin.clone(), pending: third_admin.clone() });
+    assert_last_event_is(
+        &env,
+        &id,
+        &AdminProposalCancelled {
+            admin: new_admin.clone(),
+            pending: third_admin.clone(),
+        },
+    );
     assert_eq!(client.pending_admin(), None);
     assert_eq!(client.admin(), new_admin);
 }

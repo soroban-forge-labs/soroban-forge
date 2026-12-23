@@ -120,11 +120,17 @@ fn get_token_b(env: &Env) -> Address {
 }
 
 fn get_reserve_a(env: &Env) -> i128 {
-    env.storage().instance().get(&DataKey::ReserveA).unwrap_or(0)
+    env.storage()
+        .instance()
+        .get(&DataKey::ReserveA)
+        .unwrap_or(0)
 }
 
 fn get_reserve_b(env: &Env) -> i128 {
-    env.storage().instance().get(&DataKey::ReserveB).unwrap_or(0)
+    env.storage()
+        .instance()
+        .get(&DataKey::ReserveB)
+        .unwrap_or(0)
 }
 
 fn get_total_shares(env: &Env) -> i128 {

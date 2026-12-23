@@ -15,12 +15,18 @@ use soroban_sdk::{
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -33,7 +39,6 @@ fn all_events(
     }
     out
 }
-
 
 fn assert_signer(env: &Env, expected: &Address) {
     assert!(env.auths().iter().any(|(address, _)| address == expected));
@@ -155,7 +160,12 @@ fn full_release_after_end() {
 
     let claimed = contract.claim();
     // Events cover only the latest top-level call, so count them now.
-    let published = env.events().all().filter_by_contract(&contract.address).events().len();
+    let published = env
+        .events()
+        .all()
+        .filter_by_contract(&contract.address)
+        .events()
+        .len();
     assert_eq!(claimed, 100_000);
     // Transfer + claim events from the claim invocation.
     assert_eq!(env.events().all().events().len(), 2);
@@ -272,7 +282,12 @@ fn admin_can_revoke_unvested_tokens() {
     env.ledger().with_mut(|li| li.timestamp = start_ts + 3000);
     let revoked = contract.revoke();
     // Events cover only the latest top-level call, so count them now.
-    let published = env.events().all().filter_by_contract(&contract.address).events().len();
+    let published = env
+        .events()
+        .all()
+        .filter_by_contract(&contract.address)
+        .events()
+        .len();
     assert_eq!(revoked, 50_000);
     // Transfer + revoke events from the revoke invocation.
     assert_eq!(env.events().all().events().len(), 2);
@@ -302,7 +317,11 @@ fn instance_storage_outlives_the_default_ttl() {
     assert_eq!(contract.get_vested_amount(), 50_000);
 
     let ttl = env.as_contract(&contract.address, || env.storage().instance().get_ttl());
-    assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+    assert!(
+        ttl >= INSTANCE_TTL_THRESHOLD,
+        "instance TTL was not extended: {}",
+        ttl
+    );
 }
 
 #[test]
@@ -354,11 +373,25 @@ fn admin_handover_propose_and_accept() {
     let (contract, _token, admin, _b, _ts) = setup(&env);
     let new_admin = Address::generate(&env);
     contract.propose_admin(&new_admin);
-    assert_eq!(env.events().all().filter_by_contract(&contract.address).events().len(), 1);
+    assert_eq!(
+        env.events()
+            .all()
+            .filter_by_contract(&contract.address)
+            .events()
+            .len(),
+        1
+    );
     assert_eq!(contract.pending_admin(), Some(new_admin.clone()));
     assert_eq!(contract.admin(), admin);
     contract.accept_admin();
-    assert_eq!(env.events().all().filter_by_contract(&contract.address).events().len(), 1);
+    assert_eq!(
+        env.events()
+            .all()
+            .filter_by_contract(&contract.address)
+            .events()
+            .len(),
+        1
+    );
     assert_eq!(contract.admin(), new_admin);
     assert_eq!(contract.pending_admin(), None);
 }
@@ -408,7 +441,11 @@ fn wrong_signer_cannot_fund() {
     let contract_id = env.register(
         VestingContract,
         (
-            admin.clone(), token.address.clone(), Address::generate(&env), 1000u64, 4000u64,
+            admin.clone(),
+            token.address.clone(),
+            Address::generate(&env),
+            1000u64,
+            4000u64,
             100_000i128,
         ),
     );

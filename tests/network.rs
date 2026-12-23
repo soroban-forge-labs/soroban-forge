@@ -135,7 +135,10 @@ fn network_remove_deletes_a_configured_network() {
     assert!(remove.status.success(), "remove failed: {remove:?}");
 
     let stdout = String::from_utf8(remove.stdout).unwrap();
-    assert!(stdout.contains("mynet"), "expected mention of removed name: {stdout}");
+    assert!(
+        stdout.contains("mynet"),
+        "expected mention of removed name: {stdout}"
+    );
 }
 
 /// `network remove` on an unknown network fails with a clear error.
@@ -275,8 +278,14 @@ fn network_show_prints_active_network_details() {
     assert!(show.status.success(), "{show:?}");
     let stdout = String::from_utf8(show.stdout).unwrap();
     assert!(stdout.contains("shownet"), "should show name: {stdout}");
-    assert!(stdout.contains("https://show.rpc.example.com"), "should show rpc url: {stdout}");
-    assert!(stdout.contains("Show Network Pass"), "should show passphrase: {stdout}");
+    assert!(
+        stdout.contains("https://show.rpc.example.com"),
+        "should show rpc url: {stdout}"
+    );
+    assert!(
+        stdout.contains("Show Network Pass"),
+        "should show passphrase: {stdout}"
+    );
 }
 
 /// `network current` (alias of `network show`) works identically.
@@ -307,8 +316,14 @@ fn network_current_alias_works_like_show() {
 
     assert!(current.status.success(), "{current:?}");
     let stdout = String::from_utf8(current.stdout).unwrap();
-    assert!(stdout.contains("curnet"), "alias should show name: {stdout}");
-    assert!(stdout.contains("https://cur.rpc.example.com"), "alias should show rpc url: {stdout}");
+    assert!(
+        stdout.contains("curnet"),
+        "alias should show name: {stdout}"
+    );
+    assert!(
+        stdout.contains("https://cur.rpc.example.com"),
+        "alias should show rpc url: {stdout}"
+    );
 }
 
 /// `network show` errors clearly when no default is set (exit code 1).
@@ -321,7 +336,10 @@ fn network_show_errors_when_no_default_set() {
         .output()
         .unwrap();
 
-    assert!(!output.status.success(), "expected failure when no default: {output:?}");
+    assert!(
+        !output.status.success(),
+        "expected failure when no default: {output:?}"
+    );
     assert_eq!(
         output.status.code(),
         Some(1),
@@ -410,7 +428,8 @@ fn seed_mock_networks(config_home: &std::path::Path) -> std::net::TcpListener {
     let down = format!("http://127.0.0.1:{down_port}/soroban/rpc");
 
     let mut networks = serde_json::Map::new();
-    let entry = |url: &str| serde_json::json!({ "rpc_url": url, "network_passphrase": "Mock Network" });
+    let entry =
+        |url: &str| serde_json::json!({ "rpc_url": url, "network_passphrase": "Mock Network" });
     networks.insert("mock-up".into(), entry(&up));
     networks.insert("mock-down".into(), entry(&down));
     for builtin in ["testnet", "futurenet", "mainnet", "localnet"] {
@@ -492,7 +511,10 @@ fn network_list_without_check_is_unchanged() {
         .output()
         .unwrap();
     let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
-    assert!(json["networks"]["mock-up"].get("reachable").is_none(), "{json}");
+    assert!(
+        json["networks"]["mock-up"].get("reachable").is_none(),
+        "{json}"
+    );
 }
 
 #[test]

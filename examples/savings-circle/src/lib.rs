@@ -144,8 +144,7 @@ impl CrowdfundContract {
             &owner,
             &total,
         );
-        env.events()
-            .publish((symbol_short!("claim"), owner), total);
+        env.events().publish((symbol_short!("claim"), owner), total);
     }
 
     /// Refund `to`'s pledge after a failed campaign. Anyone may trigger a

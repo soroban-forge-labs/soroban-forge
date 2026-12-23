@@ -103,9 +103,9 @@ impl ForgeError {
             | ForgeError::InvalidArgument(_)
             | ForgeError::VerificationFailed(_)
             | ForgeError::SizeBudgetExceeded { .. } => ExitCode::UserError,
-            ForgeError::Doctor(_)
-            | ForgeError::ToolMissing(_)
-            | ForgeError::ToolUnsupported(_) => ExitCode::ToolMissing,
+            ForgeError::Doctor(_) | ForgeError::ToolMissing(_) | ForgeError::ToolUnsupported(_) => {
+                ExitCode::ToolMissing
+            }
             ForgeError::Io { .. } | ForgeError::Other(_) => ExitCode::InternalError,
         }
     }
@@ -146,7 +146,11 @@ mod tests {
             ExitCode::UserError
         );
         assert_eq!(
-            ForgeError::SizeBudgetExceeded { actual: 100, max: 64 }.exit_code(),
+            ForgeError::SizeBudgetExceeded {
+                actual: 100,
+                max: 64
+            }
+            .exit_code(),
             ExitCode::UserError
         );
     }

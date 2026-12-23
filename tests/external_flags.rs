@@ -46,7 +46,14 @@ fn external_subcommand_receives_flags_given_before_its_name() {
 
     let stdout = run_with_path(
         dir.path(),
-        &["--verbose", "--quiet", "--json", "--yes", "envdump", "extra-arg"],
+        &[
+            "--verbose",
+            "--quiet",
+            "--json",
+            "--yes",
+            "envdump",
+            "extra-arg",
+        ],
     );
     assert!(stdout.contains("verbose=1"), "{stdout}");
     assert!(stdout.contains("quiet=1"), "{stdout}");

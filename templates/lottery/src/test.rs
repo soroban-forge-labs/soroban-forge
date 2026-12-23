@@ -11,12 +11,18 @@ use soroban_sdk::{testutils::Ledger, Address, Bytes, BytesN, Env, IntoVal};
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -29,7 +35,6 @@ fn all_events(
     }
     out
 }
-
 
 fn commit(env: &Env, entrant: &Address, nonce: &BytesN<32>) -> BytesN<32> {
     let mut buf = Bytes::new(env);
@@ -54,7 +59,14 @@ fn setup(env: &Env) -> (LotteryContractClient<'_>, Address, u64, u64) {
         .address();
     let contract_id = env.register(LotteryContract, ());
     let contract = LotteryContractClient::new(env, &contract_id);
-    contract.initialize(&admin, &token, &TICKET_PRICE, &0, &commit_deadline, &reveal_deadline);
+    contract.initialize(
+        &admin,
+        &token,
+        &TICKET_PRICE,
+        &0,
+        &commit_deadline,
+        &reveal_deadline,
+    );
 
     (contract, admin, commit_deadline, reveal_deadline)
 }
@@ -69,7 +81,12 @@ fn lottery_token(env: &Env, contract: &LotteryContractClient<'_>) -> Address {
 }
 
 /// Fund `entrant` with one ticket's worth of the lottery token, then enter.
-fn enter(env: &Env, contract: &LotteryContractClient<'_>, entrant: &Address, commitment: &BytesN<32>) {
+fn enter(
+    env: &Env,
+    contract: &LotteryContractClient<'_>,
+    entrant: &Address,
+    commitment: &BytesN<32>,
+) {
     soroban_sdk::token::StellarAssetClient::new(env, &lottery_token(env, contract))
         .mint(entrant, &TICKET_PRICE);
     contract.enter(entrant, commitment);
@@ -104,7 +121,12 @@ fn entry_reveal_and_draw_picks_a_revealed_winner() {
     env.ledger().with_mut(|li| li.timestamp = reveal_deadline);
     let winner = contract.draw();
     // Events cover only the latest top-level call, so count them now.
-    let published = env.events().all().filter_by_contract(&contract.address).events().len();
+    let published = env
+        .events()
+        .all()
+        .filter_by_contract(&contract.address)
+        .events()
+        .len();
 
     assert!(winner == alice || winner == bob || winner == carol);
     assert_eq!(contract.get_winner(), winner);
@@ -130,9 +152,16 @@ fn admin_authorizations_are_recorded_and_wrong_entrant_is_rejected() {
     let nonce = BytesN::from_array(&env, &[7_u8; 32]);
     env.mock_auths(&[MockAuth {
         address: &stranger,
-        invoke: &MockAuthInvoke { contract: &contract.address, fn_name: "enter", args: (&entrant, &commit(&env, &entrant, &nonce)).into_val(&env), sub_invokes: &[] },
+        invoke: &MockAuthInvoke {
+            contract: &contract.address,
+            fn_name: "enter",
+            args: (&entrant, &commit(&env, &entrant, &nonce)).into_val(&env),
+            sub_invokes: &[],
+        },
     }]);
-    assert!(contract.try_enter(&entrant, &commit(&env, &entrant, &nonce)).is_err());
+    assert!(contract
+        .try_enter(&entrant, &commit(&env, &entrant, &nonce))
+        .is_err());
 }
 
 #[test]
@@ -253,7 +282,14 @@ fn initialize_twice_fails_after_a_commit() {
     // An attacker tries to take over and reset the running lottery.
     let attacker = Address::generate(&env);
     let token = lottery_token(&env, &contract);
-    contract.initialize(&attacker, &token, &TICKET_PRICE, &0, &(commit_deadline + 10), &(reveal_deadline + 10));
+    contract.initialize(
+        &attacker,
+        &token,
+        &TICKET_PRICE,
+        &0,
+        &(commit_deadline + 10),
+        &(reveal_deadline + 10),
+    );
 }
 
 #[test]
@@ -376,7 +412,12 @@ fn propose_sets_pending_admin_and_publishes_event() {
 
     contract.propose_admin(&new_admin);
     // Events cover only the latest top-level call, so count them now.
-    let published = env.events().all().filter_by_contract(&contract.address).events().len();
+    let published = env
+        .events()
+        .all()
+        .filter_by_contract(&contract.address)
+        .events()
+        .len();
 
     assert_eq!(contract.pending_admin(), Some(new_admin.clone()));
     assert_eq!(contract.admin(), admin.clone());
@@ -392,7 +433,12 @@ fn accept_transfers_admin_clears_pending_and_publishes_event() {
     contract.propose_admin(&new_admin);
     contract.accept_admin();
     // Events cover only the latest top-level call, so count them now.
-    let published = env.events().all().filter_by_contract(&contract.address).events().len();
+    let published = env
+        .events()
+        .all()
+        .filter_by_contract(&contract.address)
+        .events()
+        .len();
 
     assert_eq!(contract.admin(), new_admin.clone());
     assert_eq!(contract.pending_admin(), None);
@@ -408,7 +454,12 @@ fn cancel_clears_pending_and_publishes_event() {
     contract.propose_admin(&new_admin);
     contract.cancel_admin_proposal();
     // Events cover only the latest top-level call, so count them now.
-    let published = env.events().all().filter_by_contract(&contract.address).events().len();
+    let published = env
+        .events()
+        .all()
+        .filter_by_contract(&contract.address)
+        .events()
+        .len();
 
     assert_eq!(contract.pending_admin(), None);
     assert_eq!(contract.admin(), admin.clone());

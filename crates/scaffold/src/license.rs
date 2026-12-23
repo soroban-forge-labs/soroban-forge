@@ -6,7 +6,14 @@
 use soroban_forge_core::{ForgeError, Result};
 
 /// Accepted `--license` values, in the order shown in `--help`.
-pub const LICENSE_IDS: [&str; 6] = ["apache-2.0", "mit", "unlicense", "bsd-3-clause", "gpl-3.0-or-later", "none"];
+pub const LICENSE_IDS: [&str; 6] = [
+    "apache-2.0",
+    "mit",
+    "unlicense",
+    "bsd-3-clause",
+    "gpl-3.0-or-later",
+    "none",
+];
 
 /// The `Cargo.toml` `license` field for a given `--license` id.
 ///
@@ -41,11 +48,20 @@ fn unknown_license(id: &str) -> ForgeError {
 /// Returns an error for an id outside [`LICENSE_IDS`].
 pub fn license_text(id: &str, author: &str, year: i32) -> Result<String> {
     Ok(match id {
-        "apache-2.0" => APACHE_2_0.replace("[yyyy] [name of copyright owner]", &format!("{year} {author}")),
-        "mit" => MIT.replace("[year]", &year.to_string()).replace("[fullname]", author),
+        "apache-2.0" => APACHE_2_0.replace(
+            "[yyyy] [name of copyright owner]",
+            &format!("{year} {author}"),
+        ),
+        "mit" => MIT
+            .replace("[year]", &year.to_string())
+            .replace("[fullname]", author),
         "unlicense" => UNLICENSE.to_string(),
-        "bsd-3-clause" => BSD_3_CLAUSE.replace("[yyyy]", &year.to_string()).replace("[name]", author),
-        "gpl-3.0-or-later" => GPL_3_0_OR_LATER.replace("[year]", &year.to_string()).replace("[name]", author),
+        "bsd-3-clause" => BSD_3_CLAUSE
+            .replace("[yyyy]", &year.to_string())
+            .replace("[name]", author),
+        "gpl-3.0-or-later" => GPL_3_0_OR_LATER
+            .replace("[year]", &year.to_string())
+            .replace("[name]", author),
         "none" => String::new(),
         other => return Err(unknown_license(other)),
     })
@@ -920,7 +936,10 @@ mod tests {
         assert!(text.contains("Copyright 2026 Ada Lovelace"));
         assert!(!text.contains("[yyyy]"));
         assert!(!text.contains("[name of copyright owner]"));
-        assert_eq!(cargo_license_field("apache-2.0").unwrap(), Some("Apache-2.0"));
+        assert_eq!(
+            cargo_license_field("apache-2.0").unwrap(),
+            Some("Apache-2.0")
+        );
     }
 
     #[test]
@@ -946,7 +965,10 @@ mod tests {
         assert!(text.contains("Copyright (c) 2026, Ada Lovelace"));
         assert!(!text.contains("[yyyy]"));
         assert!(!text.contains("[name]"));
-        assert_eq!(cargo_license_field("bsd-3-clause").unwrap(), Some("BSD-3-Clause"));
+        assert_eq!(
+            cargo_license_field("bsd-3-clause").unwrap(),
+            Some("BSD-3-Clause")
+        );
     }
 
     #[test]
@@ -955,7 +977,10 @@ mod tests {
         assert!(text.contains("Copyright (C) 2026  Ada Lovelace"));
         assert!(!text.contains("[year]"));
         assert!(!text.contains("[name]"));
-        assert_eq!(cargo_license_field("gpl-3.0-or-later").unwrap(), Some("GPL-3.0-or-later"));
+        assert_eq!(
+            cargo_license_field("gpl-3.0-or-later").unwrap(),
+            Some("GPL-3.0-or-later")
+        );
     }
 
     #[test]
@@ -968,8 +993,14 @@ mod tests {
     #[test]
     fn unknown_license_id_is_an_error_not_a_panic() {
         let field = cargo_license_field("not-a-license");
-        assert!(matches!(field, Err(ForgeError::InvalidArgument(_))), "{field:?}");
+        assert!(
+            matches!(field, Err(ForgeError::InvalidArgument(_))),
+            "{field:?}"
+        );
         let text = license_text("not-a-license", "Ada Lovelace", 2026);
-        assert!(matches!(text, Err(ForgeError::InvalidArgument(_))), "{text:?}");
+        assert!(
+            matches!(text, Err(ForgeError::InvalidArgument(_))),
+            "{text:?}"
+        );
     }
 }

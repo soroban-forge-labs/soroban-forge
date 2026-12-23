@@ -192,7 +192,13 @@ fn read_allowance(env: &Env, from: &Address, spender: &Address) -> AllowanceValu
     }
 }
 
-fn write_allowance(env: &Env, from: &Address, spender: &Address, amount: i128, expiration_ledger: u32) {
+fn write_allowance(
+    env: &Env,
+    from: &Address,
+    spender: &Address,
+    amount: i128,
+    expiration_ledger: u32,
+) {
     if amount > 0 && expiration_ledger < env.ledger().sequence() {
         panic_with_error!(env, Error::InvalidExpiration);
     }
@@ -210,7 +216,9 @@ fn write_allowance(env: &Env, from: &Address, spender: &Address, amount: i128, e
     if amount > 0 {
         // Keep the temporary entry alive exactly until it expires.
         let live_for = expiration_ledger - env.ledger().sequence();
-        env.storage().temporary().extend_ttl(&key, live_for, live_for);
+        env.storage()
+            .temporary()
+            .extend_ttl(&key, live_for, live_for);
     }
 }
 

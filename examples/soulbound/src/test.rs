@@ -1,6 +1,6 @@
 use super::*;
-use soroban_sdk::testutils::{AuthorizedFunction};
 use soroban_sdk::testutils::storage::Instance as _;
+use soroban_sdk::testutils::AuthorizedFunction;
 use soroban_sdk::testutils::{Address as _, Ledger};
 use soroban_sdk::{symbol_short, Address, Env, IntoVal, String};
 

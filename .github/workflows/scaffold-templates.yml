@@ -21,6 +21,7 @@ jobs:
   build:
     name: build soroban-forge
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     outputs:
       templates: ${{ steps.list.outputs.templates }}
     steps:
@@ -84,6 +85,7 @@ jobs:
     name: "example: ${{ matrix.template }}"
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

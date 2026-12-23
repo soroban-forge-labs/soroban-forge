@@ -1,0 +1,32 @@
+# Checks formatting for the workspace and the template sources. Templates are
+# standalone projects excluded from the workspace, so `cargo fmt --all` does
+# not reach them and they are passed to rustfmt directly.
+#
+# After editing a template, run both commands below without `--check`, then
+# scripts/regenerate-examples.py.
+name: rustfmt
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          components: rustfmt
+      - name: cargo fmt (workspace)
+        run: cargo fmt --all --check
+      - name: rustfmt (templates)
+        if: always()
+        run: find templates -name '*.rs' -print0 | xargs -0 rustfmt --edition 2021 --check

@@ -1,20 +1,26 @@
 extern crate std;
 
 use super::*;
-use soroban_sdk::testutils::{AuthorizedFunction};
 use soroban_sdk::testutils::storage::Instance as _;
+use soroban_sdk::testutils::AuthorizedFunction;
 use soroban_sdk::testutils::{Address as _, Events as _, Ledger};
-use soroban_sdk::{contract, contractimpl, symbol_short, token::StellarAssetClient, token::TokenClient, vec, Address, Env, IntoVal, String};
+use soroban_sdk::{
+    contract, contractimpl, symbol_short, token::StellarAssetClient, token::TokenClient, vec,
+    Address, Env, IntoVal, String,
+};
 
 /// Asserts the last event published by `contract` is exactly `expected`.
 #[allow(dead_code)]
 fn assert_last_event_is(env: &Env, contract: &Address, expected: &impl soroban_sdk::Event) {
     use soroban_sdk::testutils::Events as _;
     let events = env.events().all().filter_by_contract(contract);
-    let last = events.events().last().cloned().expect("expected at least one event");
+    let last = events
+        .events()
+        .last()
+        .cloned()
+        .expect("expected at least one event");
     assert_eq!(last, expected.to_xdr(env, contract));
 }
-
 
 /// Mock NFT contract implementing the `nft` template interface.
 #[contract]
@@ -159,7 +165,14 @@ fn test_list_and_get_listing() {
                 == AuthorizedFunction::Contract((
                     ctx.marketplace.address.clone(),
                     symbol_short!("list"),
-                    (&ctx.seller, &ctx.nft_id, &1_u32, &ctx.payment.address, &1_000_i128).into_val(&env),
+                    (
+                        &ctx.seller,
+                        &ctx.nft_id,
+                        &1_u32,
+                        &ctx.payment.address,
+                        &1_000_i128,
+                    )
+                        .into_val(&env),
                 ))
     }));
 
@@ -372,12 +385,26 @@ fn test_admin_handover_two_step() {
     let new_admin = Address::generate(&env);
 
     ctx.marketplace.propose_admin(&new_admin);
-    assert_last_event_is(&env, &ctx.marketplace_id, &AdminProposed { admin: old_admin.clone(), new_admin: new_admin.clone() });
+    assert_last_event_is(
+        &env,
+        &ctx.marketplace_id,
+        &AdminProposed {
+            admin: old_admin.clone(),
+            new_admin: new_admin.clone(),
+        },
+    );
     assert_eq!(ctx.marketplace.pending_admin(), Some(new_admin.clone()));
     assert_eq!(ctx.marketplace.admin(), old_admin);
 
     ctx.marketplace.accept_admin();
-    assert_last_event_is(&env, &ctx.marketplace_id, &AdminAccepted { old_admin: old_admin.clone(), new_admin: new_admin.clone() });
+    assert_last_event_is(
+        &env,
+        &ctx.marketplace_id,
+        &AdminAccepted {
+            old_admin: old_admin.clone(),
+            new_admin: new_admin.clone(),
+        },
+    );
     assert_eq!(ctx.marketplace.admin(), new_admin);
     assert_eq!(ctx.marketplace.pending_admin(), None);
 }
@@ -603,7 +630,11 @@ fn test_instance_storage_outlives_the_default_ttl() {
     assert_eq!(ctx.marketplace.fee_bps(), 500);
 
     let ttl = env.as_contract(&ctx.marketplace_id, || env.storage().instance().get_ttl());
-    assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+    assert!(
+        ttl >= INSTANCE_TTL_THRESHOLD,
+        "instance TTL was not extended: {}",
+        ttl
+    );
 }
 
 /// Events the contract under test published in the most recent invocation.
@@ -754,7 +785,14 @@ fn test_propose_admin_event_topics_and_data() {
 
     ctx.marketplace.propose_admin(&new_admin);
 
-    assert_last_event_is(&env, &ctx.marketplace_id, &AdminProposed { admin: old_admin.clone(), new_admin: new_admin.clone() });
+    assert_last_event_is(
+        &env,
+        &ctx.marketplace_id,
+        &AdminProposed {
+            admin: old_admin.clone(),
+            new_admin: new_admin.clone(),
+        },
+    );
 }
 
 #[test]
@@ -767,5 +805,12 @@ fn test_accept_admin_event_topics_and_data() {
 
     ctx.marketplace.accept_admin();
 
-    assert_last_event_is(&env, &ctx.marketplace_id, &AdminAccepted { old_admin: old_admin.clone(), new_admin: new_admin.clone() });
+    assert_last_event_is(
+        &env,
+        &ctx.marketplace_id,
+        &AdminAccepted {
+            old_admin: old_admin.clone(),
+            new_admin: new_admin.clone(),
+        },
+    );
 }

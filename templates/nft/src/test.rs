@@ -1,6 +1,6 @@
 use super::*;
-use soroban_sdk::testutils::{AuthorizedFunction};
 use soroban_sdk::testutils::storage::Instance as _;
+use soroban_sdk::testutils::AuthorizedFunction;
 use soroban_sdk::testutils::{Address as _, Ledger};
 use soroban_sdk::{symbol_short, Address, Env, IntoVal, String};
 
@@ -365,7 +365,11 @@ fn instance_storage_outlives_the_default_ttl() {
     assert_eq!(nft.owner_of(&1), alice);
 
     let ttl = env.as_contract(&nft.address, || env.storage().instance().get_ttl());
-    assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+    assert!(
+        ttl >= INSTANCE_TTL_THRESHOLD,
+        "instance TTL was not extended: {}",
+        ttl
+    );
 }
 
 #[test]
@@ -410,7 +414,14 @@ fn non_pending_address_cannot_accept() {
     use soroban_sdk::IntoVal as _;
     let env = Env::default();
     let admin = Address::generate(&env);
-    let contract_id = env.register(NftContract, (admin.clone(), String::from_str(&env, "Forge NFT"), String::from_str(&env, "FNFT")));
+    let contract_id = env.register(
+        NftContract,
+        (
+            admin.clone(),
+            String::from_str(&env, "Forge NFT"),
+            String::from_str(&env, "FNFT"),
+        ),
+    );
     let client = NftContractClient::new(&env, &contract_id);
     let new_admin = Address::generate(&env);
     // Authorize only the proposal; the pending admin's auth is never granted.

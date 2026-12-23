@@ -4,7 +4,14 @@ use std::process::Command;
 fn ci_init_renders_max_size_into_gitlab_preset() {
     let dir = tempfile::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_soroban-forge"))
-        .args(["ci-init", "--provider", "gitlab", "--max-size", "32768", "--path"])
+        .args([
+            "ci-init",
+            "--provider",
+            "gitlab",
+            "--max-size",
+            "32768",
+            "--path",
+        ])
         .arg(dir.path())
         .output()
         .unwrap();

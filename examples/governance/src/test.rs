@@ -4,9 +4,9 @@ extern crate std;
 
 use super::*;
 use soroban_sdk::{
-    contract, contractimpl, symbol_short, vec,
+    contract, contractimpl, symbol_short,
     testutils::{storage::Instance as _, Address as _, Events, Ledger},
-    Address, Env, IntoVal, Symbol,
+    vec, Address, Env, IntoVal, Symbol,
 };
 
 #[contract]
@@ -23,7 +23,9 @@ impl MockTargetContract {
         env.storage()
             .instance()
             .set(&symbol_short!("calls"), &(calls + 1));
-        env.storage().instance().set(&symbol_short!("value"), &value);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("value"), &value);
     }
 
     pub fn get_calls(env: Env) -> u32 {
@@ -64,12 +66,15 @@ fn setup<'a>(members: usize) -> (Dao<'a>, std::vec::Vec<Address>) {
         client.add_member(&member);
         addrs.push(member);
     }
-    (Dao {
-        env,
-        client,
-        target_id,
-        target,
-    }, addrs)
+    (
+        Dao {
+            env,
+            client,
+            target_id,
+            target,
+        },
+        addrs,
+    )
 }
 
 fn create_proposal(dao: &Dao, proposer: &Address) -> u64 {
@@ -254,7 +259,10 @@ fn execute_fails_below_quorum() {
 fn zero_quorum_is_rejected() {
     let env = Env::default();
     env.mock_all_auths();
-    let client = GovernanceContractClient::new(&env, &env.register(GovernanceContract, (Address::generate(&env), 0, 100)));
+    let client = GovernanceContractClient::new(
+        &env,
+        &env.register(GovernanceContract, (Address::generate(&env), 0, 100)),
+    );
 }
 
 #[test]
@@ -262,7 +270,10 @@ fn zero_quorum_is_rejected() {
 fn negative_quorum_is_rejected() {
     let env = Env::default();
     env.mock_all_auths();
-    let client = GovernanceContractClient::new(&env, &env.register(GovernanceContract, (Address::generate(&env), -1, 100)));
+    let client = GovernanceContractClient::new(
+        &env,
+        &env.register(GovernanceContract, (Address::generate(&env), -1, 100)),
+    );
 }
 
 #[test]
@@ -270,7 +281,10 @@ fn negative_quorum_is_rejected() {
 fn zero_voting_period_is_rejected() {
     let env = Env::default();
     env.mock_all_auths();
-    let client = GovernanceContractClient::new(&env, &env.register(GovernanceContract, (Address::generate(&env), 3, 0)));
+    let client = GovernanceContractClient::new(
+        &env,
+        &env.register(GovernanceContract, (Address::generate(&env), 3, 0)),
+    );
 }
 
 #[test]
@@ -279,7 +293,10 @@ fn oversized_voting_period_is_rejected() {
     // The constructor rejects a voting period above MAX_VOTING_PERIOD.
     let env = Env::default();
     env.mock_all_auths();
-    env.register(GovernanceContract, (Address::generate(&env), 3_i128, MAX_VOTING_PERIOD + 1));
+    env.register(
+        GovernanceContract,
+        (Address::generate(&env), 3_i128, MAX_VOTING_PERIOD + 1),
+    );
 }
 
 #[test]
@@ -287,16 +304,22 @@ fn instance_storage_outlives_the_default_ttl() {
     let (dao, _) = setup(0);
 
     // Well past the default instance TTL, but within the extended one.
-    dao.env.ledger().with_mut(|li| li.sequence_number += 100_000);
+    dao.env
+        .ledger()
+        .with_mut(|li| li.sequence_number += 100_000);
 
     let member = Address::generate(&dao.env);
     dao.client.add_member(&member);
     assert_eq!(dao.client.member_count(), 1);
 
-    let ttl = dao
-        .env
-        .as_contract(&dao.client.address, || dao.env.storage().instance().get_ttl());
-    assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+    let ttl = dao.env.as_contract(&dao.client.address, || {
+        dao.env.storage().instance().get_ttl()
+    });
+    assert!(
+        ttl >= INSTANCE_TTL_THRESHOLD,
+        "instance TTL was not extended: {}",
+        ttl
+    );
 }
 
 #[test]
@@ -428,7 +451,11 @@ fn member_and_proposal_lifecycle_publishes_events() {
     assert_own_event(
         env,
         id,
-        (symbol_short!("propose"), m[0].clone(), dao.target_id.clone()),
+        (
+            symbol_short!("propose"),
+            m[0].clone(),
+            dao.target_id.clone(),
+        ),
         pid.into_val(env),
     );
 

@@ -6,8 +6,14 @@ use super::*;
 #[test]
 fn generate_keypair_produces_valid_stellar_keys() {
     let (public, secret) = generate_keypair();
-    assert!(public.starts_with('G'), "public key should start with G: {public}");
-    assert!(secret.starts_with('S'), "secret key should start with S: {secret}");
+    assert!(
+        public.starts_with('G'),
+        "public key should start with G: {public}"
+    );
+    assert!(
+        secret.starts_with('S'),
+        "secret key should start with S: {secret}"
+    );
     assert_eq!(public.len(), 56, "Stellar public keys are 56 chars");
     assert_eq!(secret.len(), 56, "Stellar secret keys are 56 chars");
 }
@@ -56,7 +62,10 @@ fn store_round_trip_file_backend() {
     let loaded = load_store(&path).unwrap();
     assert_eq!(loaded.identities.len(), 1);
     assert_eq!(loaded.identities["alice"].public_key, "GABC");
-    assert_eq!(loaded.identities["alice"].secret_key.as_deref(), Some("SABC"));
+    assert_eq!(
+        loaded.identities["alice"].secret_key.as_deref(),
+        Some("SABC")
+    );
 }
 
 #[test]
@@ -76,7 +85,10 @@ fn keychain_mode_serializes_without_the_secret() {
     save_store(&path, &store).unwrap();
 
     let raw = std::fs::read_to_string(&path).unwrap();
-    assert!(!raw.contains("secret_key"), "secret_key must be omitted when None: {raw}");
+    assert!(
+        !raw.contains("secret_key"),
+        "secret_key must be omitted when None: {raw}"
+    );
     assert!(raw.contains("\"public_key\": \"GABC\""), "{raw}");
 
     let loaded = load_store(&path).unwrap();
@@ -148,8 +160,14 @@ fn format_list_shows_names_and_public_keys() {
     assert!(output.contains("GAAA"));
     assert!(output.contains("bob"));
     assert!(output.contains("GBBB"));
-    assert!(!output.contains("SAAA"), "secret key must not appear in format_list output");
-    assert!(!output.contains("SBBB"), "secret key must not appear in format_list output");
+    assert!(
+        !output.contains("SAAA"),
+        "secret key must not appear in format_list output"
+    );
+    assert!(
+        !output.contains("SBBB"),
+        "secret key must not appear in format_list output"
+    );
 }
 
 #[test]
@@ -169,9 +187,7 @@ fn generate_output_does_not_contain_secret_without_show_secret() {
 fn list_subcommand_has_show_secret_flag() {
     let plugin = IdentityPlugin;
     let cmd = plugin.command();
-    let sub = cmd
-        .find_subcommand("list")
-        .expect("list subcommand exists");
+    let sub = cmd.find_subcommand("list").expect("list subcommand exists");
     let has_show_secret = sub
         .get_arguments()
         .any(|a| a.get_long() == Some("show-secret"));
@@ -212,18 +228,21 @@ fn friendbot_host_is_chosen_per_network() {
 
 #[test]
 fn friendbot_host_is_none_for_mainnet_and_unknown_networks() {
-    assert_eq!(friendbot_host_for("Public Global Stellar Network ; September 2015"), None);
-    assert_eq!(friendbot_host_for("Standalone Network ; February 2017"), None);
+    assert_eq!(
+        friendbot_host_for("Public Global Stellar Network ; September 2015"),
+        None
+    );
+    assert_eq!(
+        friendbot_host_for("Standalone Network ; February 2017"),
+        None
+    );
     assert_eq!(friendbot_host_for("Some Custom Network"), None);
 }
 
 #[test]
 fn fund_friendbot_uses_the_futurenet_host_for_a_futurenet_passphrase() {
-    let url = friendbot_url(
-        "GABC",
-        Some("Test SDF Future Network ; October 2022"),
-    )
-    .expect("futurenet should resolve to a friendbot host");
+    let url = friendbot_url("GABC", Some("Test SDF Future Network ; October 2022"))
+        .expect("futurenet should resolve to a friendbot host");
     assert!(
         url.starts_with("https://friendbot-futurenet.stellar.org/"),
         "futurenet must use its own friendbot host, got {url}"
@@ -239,10 +258,7 @@ fn friendbot_already_funded_response_is_classified_from_fixture() {
     let body = r#"{"detail":"Account already funded."}"#;
     let outcome = parse_friendbot_response(body).unwrap();
 
-    assert_eq!(
-        outcome,
-        FundingOutcome::AlreadyFunded { balance_xlm: None }
-    );
+    assert_eq!(outcome, FundingOutcome::AlreadyFunded { balance_xlm: None });
     assert_eq!(outcome.status(), "already_funded");
 }
 
@@ -275,7 +291,10 @@ fn genuine_friendbot_failures_are_still_errors() {
         (500, "internal error"),
     ] {
         let err = classify_friendbot_error(friendbot_error(status, body)).unwrap_err();
-        assert!(err.to_string().contains("friendbot request failed"), "{err}");
+        assert!(
+            err.to_string().contains("friendbot request failed"),
+            "{err}"
+        );
     }
 }
 
@@ -332,14 +351,22 @@ fn save_store_replaces_the_file_atomically() {
     let mut store = IdentityStore::default();
     store.identities.insert(
         "alice".into(),
-        Identity { public_key: "GALICE".into(), secret_key: Some("SALICE".into()), funded_on: Vec::new() },
+        Identity {
+            public_key: "GALICE".into(),
+            secret_key: Some("SALICE".into()),
+            funded_on: Vec::new(),
+        },
     );
     save_store(&path, &store).unwrap();
     let first = std::fs::read_to_string(&path).unwrap();
 
     store.identities.insert(
         "bob".into(),
-        Identity { public_key: "GBOB".into(), secret_key: Some("SBOB".into()), funded_on: Vec::new() },
+        Identity {
+            public_key: "GBOB".into(),
+            secret_key: Some("SBOB".into()),
+            funded_on: Vec::new(),
+        },
     );
     save_store(&path, &store).unwrap();
 
@@ -355,7 +382,11 @@ fn save_store_replaces_the_file_atomically() {
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
         .collect();
-    assert_eq!(names, vec!["identities.json".to_string()], "stray files: {names:?}");
+    assert_eq!(
+        names,
+        vec!["identities.json".to_string()],
+        "stray files: {names:?}"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -403,7 +434,11 @@ fn a_failed_save_leaves_the_previous_store_readable() {
     let mut store = IdentityStore::default();
     store.identities.insert(
         "alice".into(),
-        Identity { public_key: "GALICE".into(), secret_key: Some("SALICE".into()), funded_on: Vec::new() },
+        Identity {
+            public_key: "GALICE".into(),
+            secret_key: Some("SALICE".into()),
+            funded_on: Vec::new(),
+        },
     );
     save_store(&path, &store).unwrap();
     let before = std::fs::read_to_string(&path).unwrap();
@@ -416,7 +451,11 @@ fn a_failed_save_leaves_the_previous_store_readable() {
     let mut updated = store.clone();
     updated.identities.insert(
         "bob".into(),
-        Identity { public_key: "GBOB".into(), secret_key: Some("SBOB".into()), funded_on: Vec::new() },
+        Identity {
+            public_key: "GBOB".into(),
+            secret_key: Some("SBOB".into()),
+            funded_on: Vec::new(),
+        },
     );
     let result = save_store(&path, &updated);
 
@@ -544,7 +583,10 @@ fn fund_friendbot_refuses_mainnet_passphrase() {
     );
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
-    assert!(msg.contains("mainnet"), "error should mention mainnet: {msg}");
+    assert!(
+        msg.contains("mainnet"),
+        "error should mention mainnet: {msg}"
+    );
 }
 
 #[test]
@@ -566,17 +608,17 @@ fn fund_friendbot_allows_testnet_passphrase_guard() {
 fn identity_command_has_subcommands() {
     let plugin = IdentityPlugin;
     let cmd = plugin.command();
-    let sub_names: Vec<&str> = cmd
-        .get_subcommands()
-        .map(|s| s.get_name())
-        .collect();
+    let sub_names: Vec<&str> = cmd.get_subcommands().map(|s| s.get_name()).collect();
     assert!(sub_names.contains(&"generate"));
     assert!(sub_names.contains(&"list"));
     assert!(sub_names.contains(&"fund"));
     assert!(sub_names.contains(&"balance"));
     assert!(sub_names.contains(&"remove"));
     assert!(sub_names.contains(&"use"));
-    assert!(sub_names.contains(&"migrate"), "migrate subcommand missing: {sub_names:?}");
+    assert!(
+        sub_names.contains(&"migrate"),
+        "migrate subcommand missing: {sub_names:?}"
+    );
 }
 
 #[test]
@@ -586,7 +628,10 @@ fn balance_command_resolves_cli_network_over_config_and_default() {
         .try_get_matches_from(["identity", "balance", "alice", "--network", "futurenet"])
         .unwrap();
     let (_, args) = matches.subcommand().unwrap();
-    assert_eq!(args.get_one::<String>("network").map(String::as_str), Some("futurenet"));
+    assert_eq!(
+        args.get_one::<String>("network").map(String::as_str),
+        Some("futurenet")
+    );
     assert_eq!(
         resolve_balance_network_name(Some("futurenet"), Some("testnet"), Some("mainnet")),
         "futurenet"
@@ -623,7 +668,10 @@ fn balance_subcommand_refuses_offline() {
         .unwrap();
 
     let error = IdentityPlugin.run(&matches, &ctx).unwrap_err().to_string();
-    assert!(error.contains("offline"), "expected offline refusal, got: {error}");
+    assert!(
+        error.contains("offline"),
+        "expected offline refusal, got: {error}"
+    );
 }
 
 #[test]
@@ -666,7 +714,10 @@ fn funded_marker_recorded_and_displayed() {
     let list_output = format_list(&store);
     assert!(list_output.contains("alice"));
     assert!(list_output.contains("GALICE"));
-    assert!(list_output.contains("funded: testnet"), "list must show funded marker: {list_output}");
+    assert!(
+        list_output.contains("funded: testnet"),
+        "list must show funded marker: {list_output}"
+    );
 }
 
 #[test]
@@ -751,7 +802,10 @@ fn fund_subcommand_refuses_offline() {
     let result = plugin.run(&matches, &ctx);
     assert!(result.is_err());
     let msg = result.unwrap_err().to_string();
-    assert!(msg.contains("offline"), "error should mention offline: {msg}");
+    assert!(
+        msg.contains("offline"),
+        "error should mention offline: {msg}"
+    );
 }
 
 // ---- identity import (#421) ----
@@ -760,7 +814,10 @@ fn fund_subcommand_refuses_offline() {
 fn import_derives_the_public_key_from_a_valid_secret() {
     let (public, secret) = generate_keypair();
     assert_eq!(public_key_from_secret(&secret).unwrap(), public);
-    assert_eq!(public_key_from_secret(&format!("  {secret}\n")).unwrap(), public);
+    assert_eq!(
+        public_key_from_secret(&format!("  {secret}\n")).unwrap(),
+        public
+    );
 
     let mut store = IdentityStore::default();
     let imported = import_identity(&mut store, "ci", &format!("{secret}\n"), false).unwrap();
@@ -788,7 +845,10 @@ fn import_rejects_malformed_secret_keys_without_echoing_them() {
         let mut store = IdentityStore::default();
         let err = import_identity(&mut store, "ci", bad, false).unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("not a valid Stellar secret key"), "{bad:?}: {msg}");
+        assert!(
+            msg.contains("not a valid Stellar secret key"),
+            "{bad:?}: {msg}"
+        );
         if !bad.is_empty() {
             assert!(!msg.contains(bad), "error must not echo the input: {msg}");
         }
@@ -805,7 +865,10 @@ fn import_respects_force_like_generate() {
 
     let err = import_identity(&mut store, "deployer", &second, false).unwrap_err();
     assert!(matches!(err, ForgeError::AlreadyExists(_)), "{err}");
-    assert_eq!(store.identities["deployer"].secret_key.as_deref(), Some(first.as_str()));
+    assert_eq!(
+        store.identities["deployer"].secret_key.as_deref(),
+        Some(first.as_str())
+    );
 
     import_identity(&mut store, "deployer", &second, true).unwrap();
     assert_eq!(store.identities["deployer"].public_key, second_public);
@@ -825,16 +888,28 @@ fn import_checks_the_name_before_validating_the_secret() {
 #[test]
 fn import_subcommand_requires_exactly_one_secret_source() {
     let cmd = || IdentityPlugin.command();
-    assert!(cmd().try_get_matches_from(["identity", "import", "ci"]).is_err());
     assert!(cmd()
-        .try_get_matches_from(["identity", "import", "ci", "--secret", "S", "--secret-stdin"])
+        .try_get_matches_from(["identity", "import", "ci"])
+        .is_err());
+    assert!(cmd()
+        .try_get_matches_from([
+            "identity",
+            "import",
+            "ci",
+            "--secret",
+            "S",
+            "--secret-stdin"
+        ])
         .is_err());
     let m = cmd()
         .try_get_matches_from(["identity", "import", "ci", "--secret", "SXYZ", "--force"])
         .unwrap();
     let (name, sub) = m.subcommand().unwrap();
     assert_eq!(name, "import");
-    assert_eq!(sub.get_one::<String>("secret").map(String::as_str), Some("SXYZ"));
+    assert_eq!(
+        sub.get_one::<String>("secret").map(String::as_str),
+        Some("SXYZ")
+    );
     assert!(sub.get_flag("force"));
     assert!(cmd()
         .try_get_matches_from(["identity", "import", "ci", "--secret-stdin"])
@@ -862,7 +937,10 @@ fn show_prints_the_secret_only_when_explicitly_requested() {
 
     let hidden = format_show("alice", &id, None);
     assert!(hidden.contains(&public), "{hidden}");
-    assert!(!hidden.contains(&secret), "secret leaked without --reveal-secret: {hidden}");
+    assert!(
+        !hidden.contains(&secret),
+        "secret leaked without --reveal-secret: {hidden}"
+    );
     assert!(hidden.contains("--reveal-secret"), "{hidden}");
 
     let revealed = format_show("alice", &id, Some(&secret));
@@ -899,7 +977,10 @@ fn show_subcommand_has_an_opt_in_reveal_flag() {
         .unwrap();
     let (name, sub) = m.subcommand().unwrap();
     assert_eq!(name, "show");
-    assert!(!sub.get_flag("reveal-secret"), "secret must be hidden by default");
+    assert!(
+        !sub.get_flag("reveal-secret"),
+        "secret must be hidden by default"
+    );
 
     let m = IdentityPlugin
         .command()
@@ -1000,14 +1081,18 @@ fn resolve_secret_file_backend_errors_when_secret_is_missing() {
             funded_on: Vec::new(),
         },
     );
-    let err = resolve_secret("alice", &store, SecretBackend::File).unwrap_err().to_string();
+    let err = resolve_secret("alice", &store, SecretBackend::File)
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("no stored secret"), "{err}");
 }
 
 #[test]
 fn resolve_secret_file_backend_errors_for_unknown_identity() {
     let store = IdentityStore::default();
-    let err = resolve_secret("ghost", &store, SecretBackend::File).unwrap_err().to_string();
+    let err = resolve_secret("ghost", &store, SecretBackend::File)
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("not found"), "{err}");
 }
 
@@ -1091,7 +1176,9 @@ fn migrate_store_is_a_no_op_when_from_equals_to() {
     let migrated = migrate_store(&path, SecretBackend::File, SecretBackend::File).unwrap();
     assert!(migrated.is_empty());
     assert_eq!(
-        load_store(&path).unwrap().identities["alice"].secret_key.as_deref(),
+        load_store(&path).unwrap().identities["alice"]
+            .secret_key
+            .as_deref(),
         Some("SALICE")
     );
 }

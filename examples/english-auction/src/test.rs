@@ -58,7 +58,16 @@ fn setup(env: &Env) -> TestContext<'_> {
 
     let contract_id = env.register(
         EnglishAuctionContract,
-        (seller.clone(), asset_token.address.clone(), payment_token.address.clone(), asset_amount, reserve_price, duration, 0u32, 0u64),
+        (
+            seller.clone(),
+            asset_token.address.clone(),
+            payment_token.address.clone(),
+            asset_amount,
+            reserve_price,
+            duration,
+            0u32,
+            0u64,
+        ),
     );
     let contract_address = contract_id.clone();
     let contract = EnglishAuctionContractClient::new(env, &contract_id);
@@ -237,7 +246,16 @@ fn test_refund_fails_does_not_block_new_bid() {
 
     let contract_id = env.register(
         EnglishAuctionContract,
-        (seller.clone(), asset_token.address.clone(), payment_token.address.clone(), asset_amount, reserve_price, duration, 0u32, 0u64),
+        (
+            seller.clone(),
+            asset_token.address.clone(),
+            payment_token.address.clone(),
+            asset_amount,
+            reserve_price,
+            duration,
+            0u32,
+            0u64,
+        ),
     );
     let contract = EnglishAuctionContractClient::new(&env, &contract_id);
 
@@ -282,7 +300,16 @@ fn test_late_funding_keeps_the_full_bidding_window() {
     let bidder = Address::generate(&env);
     let contract_id = env.register(
         EnglishAuctionContract,
-        (seller.clone(), asset_token.address.clone(), payment_token.address.clone(), 100_i128, 500_i128, 1_000_u64, 0u32, 0u64),
+        (
+            seller.clone(),
+            asset_token.address.clone(),
+            payment_token.address.clone(),
+            100_i128,
+            500_i128,
+            1_000_u64,
+            0u32,
+            0u64,
+        ),
     );
     let contract = EnglishAuctionContractClient::new(&env, &contract_id);
     asset_token.admin.mint(&seller, &100);
@@ -408,7 +435,10 @@ fn test_cancel_after_bid_fails_with_specific_error() {
     ctx.contract.place_bid(&ctx.bidder1, &ctx.reserve_price);
 
     let result = ctx.contract.try_cancel();
-    assert_eq!(result, Err(Ok(cerr(Error::CannotCancelAuctionAfterABidHasBeenPlaced))));
+    assert_eq!(
+        result,
+        Err(Ok(cerr(Error::CannotCancelAuctionAfterABidHasBeenPlaced)))
+    );
     assert_eq!(ctx.contract.get_state(), AuctionState::Open);
 }
 
@@ -418,7 +448,8 @@ fn test_withdraw_refund_twice_fails() {
     let ctx = setup(&env);
 
     ctx.contract.place_bid(&ctx.bidder1, &ctx.reserve_price);
-    ctx.contract.place_bid(&ctx.bidder2, &(ctx.reserve_price + 100));
+    ctx.contract
+        .place_bid(&ctx.bidder2, &(ctx.reserve_price + 100));
 
     // First withdraw succeeds (bidder1 was outbid).
     ctx.contract.withdraw_refund(&ctx.bidder1);

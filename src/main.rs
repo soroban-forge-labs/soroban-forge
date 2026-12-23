@@ -136,7 +136,7 @@ fn main() {
 
     if let Err(err) = soroban_forge_core::run(plugins) {
         eprintln!("error: {err}"); // logged
-        // Print any pending update hint before exiting with an error.
+                                   // Print any pending update hint before exiting with an error.
         soroban_forge_update_check::wait_and_print(update_handle);
         std::process::exit(err.exit_code().into());
     }

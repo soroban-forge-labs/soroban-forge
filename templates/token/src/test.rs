@@ -1,9 +1,9 @@
 extern crate std;
 
 use super::*;
-use soroban_sdk::testutils::{AuthorizedFunction, AuthorizedInvocation};
-use soroban_sdk::testutils::Address as _; // minor: keep import explicit
 use soroban_sdk::testutils::storage::Instance as _;
+use soroban_sdk::testutils::Address as _; // minor: keep import explicit
+use soroban_sdk::testutils::{AuthorizedFunction, AuthorizedInvocation};
 use soroban_sdk::testutils::{Events as _, Ledger};
 use soroban_sdk::{symbol_short, vec, Address, Env, IntoVal, String, Val, Vec};
 
@@ -14,12 +14,18 @@ use soroban_sdk::{symbol_short, vec, Address, Env, IntoVal, String, Val, Vec};
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -32,7 +38,6 @@ fn all_events(
     }
     out
 }
-
 
 /// Assert that the last invocation published exactly one event from the token,
 /// with these topics and data.
@@ -205,7 +210,11 @@ fn instance_storage_outlives_the_default_ttl() {
     assert_eq!(token.balance(&alice), 1_000);
 
     let ttl = env.as_contract(&token.address, || env.storage().instance().get_ttl());
-    assert!(ttl >= INSTANCE_TTL_THRESHOLD, "instance TTL was not extended: {}", ttl);
+    assert!(
+        ttl >= INSTANCE_TTL_THRESHOLD,
+        "instance TTL was not extended: {}",
+        ttl
+    );
 }
 
 #[test]
@@ -356,16 +365,21 @@ fn accept_admin_publishes_exact_event() {
     );
 }
 
-
 /// Authorization tests (#1007).
 mod auth_tests {
     use super::*;
-    use soroban_sdk::testutils::Address as _; // minor: keep import explicit
     use soroban_sdk::testutils::storage::Instance as _;
+    use soroban_sdk::testutils::Address as _; // minor: keep import explicit
     use soroban_sdk::testutils::{Events as _, Ledger};
     use soroban_sdk::{symbol_short, vec, Address, Env, IntoVal, String, Val, Vec};
 
-    fn assert_auth(env: &Env, address: &Address, client: &TokenContractClient<'_>, name: soroban_sdk::Symbol, args: soroban_sdk::Vec<Val>) {
+    fn assert_auth(
+        env: &Env,
+        address: &Address,
+        client: &TokenContractClient<'_>,
+        name: soroban_sdk::Symbol,
+        args: soroban_sdk::Vec<Val>,
+    ) {
         assert_eq!(
             env.auths(),
             std::vec![(
@@ -387,26 +401,80 @@ mod auth_tests {
         let spender = Address::generate(&env);
 
         token.mint(&alice, &1000);
-        assert_auth(&env, &admin, &token, symbol_short!("mint"), (alice.clone(), 1000i128).into_val(&env));
+        assert_auth(
+            &env,
+            &admin,
+            &token,
+            symbol_short!("mint"),
+            (alice.clone(), 1000i128).into_val(&env),
+        );
         token.transfer(&alice, &bob, &100);
-        assert_auth(&env, &alice, &token, symbol_short!("transfer"), (alice.clone(), bob.clone(), 100i128).into_val(&env));
+        assert_auth(
+            &env,
+            &alice,
+            &token,
+            symbol_short!("transfer"),
+            (alice.clone(), bob.clone(), 100i128).into_val(&env),
+        );
         token.approve(&alice, &spender, &500, &200);
-        assert_auth(&env, &alice, &token, symbol_short!("approve"), (alice.clone(), spender.clone(), 500i128, 200u32).into_val(&env));
+        assert_auth(
+            &env,
+            &alice,
+            &token,
+            symbol_short!("approve"),
+            (alice.clone(), spender.clone(), 500i128, 200u32).into_val(&env),
+        );
         token.transfer_from(&spender, &alice, &bob, &50);
-        assert_auth(&env, &spender, &token, soroban_sdk::Symbol::new(&env, "transfer_from"), (spender.clone(), alice.clone(), bob.clone(), 50i128).into_val(&env));
+        assert_auth(
+            &env,
+            &spender,
+            &token,
+            soroban_sdk::Symbol::new(&env, "transfer_from"),
+            (spender.clone(), alice.clone(), bob.clone(), 50i128).into_val(&env),
+        );
         token.burn(&alice, &10);
-        assert_auth(&env, &alice, &token, symbol_short!("burn"), (alice.clone(), 10i128).into_val(&env));
+        assert_auth(
+            &env,
+            &alice,
+            &token,
+            symbol_short!("burn"),
+            (alice.clone(), 10i128).into_val(&env),
+        );
         token.burn_from(&spender, &alice, &20);
-        assert_auth(&env, &spender, &token, symbol_short!("burn_from"), (spender.clone(), alice.clone(), 20i128).into_val(&env));
+        assert_auth(
+            &env,
+            &spender,
+            &token,
+            symbol_short!("burn_from"),
+            (spender.clone(), alice.clone(), 20i128).into_val(&env),
+        );
 
         let new_admin = Address::generate(&env);
         token.propose_admin(&new_admin);
-        assert_auth(&env, &admin, &token, soroban_sdk::Symbol::new(&env, "propose_admin"), (new_admin.clone(),).into_val(&env));
+        assert_auth(
+            &env,
+            &admin,
+            &token,
+            soroban_sdk::Symbol::new(&env, "propose_admin"),
+            (new_admin.clone(),).into_val(&env),
+        );
         token.accept_admin();
-        assert_auth(&env, &new_admin, &token, soroban_sdk::Symbol::new(&env, "accept_admin"), ().into_val(&env));
+        assert_auth(
+            &env,
+            &new_admin,
+            &token,
+            soroban_sdk::Symbol::new(&env, "accept_admin"),
+            ().into_val(&env),
+        );
         token.propose_admin(&admin);
         token.cancel_admin_proposal();
-        assert_auth(&env, &new_admin, &token, soroban_sdk::Symbol::new(&env, "cancel_admin_proposal"), ().into_val(&env));
+        assert_auth(
+            &env,
+            &new_admin,
+            &token,
+            soroban_sdk::Symbol::new(&env, "cancel_admin_proposal"),
+            ().into_val(&env),
+        );
     }
 
     #[test]

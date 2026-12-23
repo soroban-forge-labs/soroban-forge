@@ -1008,7 +1008,10 @@ edition = "2021"
         let err = inspect(dir.path()).expect_err("crate with no #[contract] struct must error");
 
         // Must be a user error (exit code 1), not an internal error (exit code 3).
-        assert_eq!(err.exit_code(), soroban_forge_core::error::ExitCode::UserError);
+        assert_eq!(
+            err.exit_code(),
+            soroban_forge_core::error::ExitCode::UserError
+        );
 
         let message = err.to_string();
         // Names the crate...
@@ -1357,6 +1360,8 @@ impl Demo {
         assert!(!detect_persistent_storage(
             "env.storage().temporary().extend_ttl(&key, 10, 10);"
         ));
-        assert!(!detect_persistent_storage("pub fn greet(env: Env) -> u32 { 42 }"));
+        assert!(!detect_persistent_storage(
+            "pub fn greet(env: Env) -> u32 { 42 }"
+        ));
     }
 }

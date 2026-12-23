@@ -12,9 +12,9 @@
 
 use soroban_sdk::{
     auth::{Context, CustomAccountInterface},
-    contract, contracterror, contractimpl, contracttype, symbol_short,
+    contract, contracterror, contractimpl, contracttype,
     crypto::Hash,
-    BytesN, Env, Vec,
+    symbol_short, BytesN, Env, Vec,
 };
 
 pub const DAY_IN_LEDGERS: u32 = 17_280;
@@ -84,7 +84,11 @@ impl MultisigContract {
             panic_with_error(&env, AccError::InvalidThreshold);
         }
         for signer in signers.iter() {
-            if env.storage().instance().has(&DataKey::Signer(signer.clone())) {
+            if env
+                .storage()
+                .instance()
+                .has(&DataKey::Signer(signer.clone()))
+            {
                 panic_with_error(&env, AccError::DuplicateSigner);
             }
             env.storage().instance().set(&DataKey::Signer(signer), &());
@@ -93,7 +97,9 @@ impl MultisigContract {
         env.storage()
             .instance()
             .set(&DataKey::SignerCnt, &signers.len());
-        env.storage().instance().set(&DataKey::Threshold, &threshold);
+        env.storage()
+            .instance()
+            .set(&DataKey::Threshold, &threshold);
         extend_instance_ttl(&env);
     }
 
@@ -136,7 +142,11 @@ impl MultisigContract {
         }
 
         for signer in new_signers.iter() {
-            if env.storage().instance().has(&DataKey::Signer(signer.clone())) {
+            if env
+                .storage()
+                .instance()
+                .has(&DataKey::Signer(signer.clone()))
+            {
                 panic_with_error(&env, AccError::DuplicateSigner);
             }
             env.storage().instance().set(&DataKey::Signer(signer), &());
@@ -166,15 +176,13 @@ impl MultisigContract {
     /// operations on the account itself — no duplicate auth logic needed.
     pub fn set_threshold(env: Env, threshold: u32) {
         env.current_contract_address().require_auth();
-        let signer_cnt: u32 = env
-            .storage()
-            .instance()
-            .get(&DataKey::SignerCnt)
-            .unwrap();
+        let signer_cnt: u32 = env.storage().instance().get(&DataKey::SignerCnt).unwrap();
         if threshold == 0 || threshold > signer_cnt {
             panic_with_error(&env, AccError::InvalidThreshold);
         }
-        env.storage().instance().set(&DataKey::Threshold, &threshold);
+        env.storage()
+            .instance()
+            .set(&DataKey::Threshold, &threshold);
         extend_instance_ttl(&env);
 
         env.events().publish(
@@ -190,11 +198,7 @@ impl MultisigContract {
     /// key cannot block rotation, but any `A` signers can take over the account.
     pub fn set_admin_threshold(env: Env, admin_threshold: u32) {
         env.current_contract_address().require_auth();
-        let signer_cnt: u32 = env
-            .storage()
-            .instance()
-            .get(&DataKey::SignerCnt)
-            .unwrap();
+        let signer_cnt: u32 = env.storage().instance().get(&DataKey::SignerCnt).unwrap();
         if admin_threshold == 0 || admin_threshold > signer_cnt {
             panic_with_error(&env, AccError::InvalidThreshold);
         }
@@ -243,11 +247,7 @@ impl CustomAccountInterface for MultisigContract {
         //    known signer, in strictly ascending key order (cheap dedup).
         authenticate(&env, &signature_payload, &signatures)?;
 
-        let signer_cnt: u32 = env
-            .storage()
-            .instance()
-            .get(&DataKey::SignerCnt)
-            .unwrap();
+        let signer_cnt: u32 = env.storage().instance().get(&DataKey::SignerCnt).unwrap();
         let threshold: u32 = env.storage().instance().get(&DataKey::Threshold).unwrap();
         let all_signed = signatures.len() == signer_cnt;
 
@@ -262,8 +262,7 @@ impl CustomAccountInterface for MultisigContract {
                 }
                 Context::Contract(_) => {}
                 // Deploying new contracts on the account's behalf needs every signer.
-                Context::CreateContractHostFn(_)
-                | Context::CreateContractWithCtorHostFn(_) => {
+                Context::CreateContractHostFn(_) | Context::CreateContractWithCtorHostFn(_) => {
                     if !all_signed {
                         return Err(AccError::NotEnoughSigners);
                     }

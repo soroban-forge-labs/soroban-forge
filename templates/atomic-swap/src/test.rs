@@ -1,5 +1,7 @@
 use super::*;
-use soroban_sdk::testutils::{Address as _, AuthorizedFunction, Events as _, MockAuth, MockAuthInvoke};
+use soroban_sdk::testutils::{
+    Address as _, AuthorizedFunction, Events as _, MockAuth, MockAuthInvoke,
+};
 use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
 use soroban_sdk::{
     symbol_short, token::StellarAssetClient, token::TokenClient, Address, Env, IntoVal,
@@ -13,12 +15,18 @@ use soroban_sdk::{
 #[allow(dead_code)]
 fn all_events(
     env: &soroban_sdk::Env,
-) -> soroban_sdk::Vec<(soroban_sdk::Address, soroban_sdk::Vec<soroban_sdk::Val>, soroban_sdk::Val)> {
+) -> soroban_sdk::Vec<(
+    soroban_sdk::Address,
+    soroban_sdk::Vec<soroban_sdk::Val>,
+    soroban_sdk::Val,
+)> {
     use soroban_sdk::testutils::Events as _;
     use soroban_sdk::{xdr, Address, TryFromVal, Val};
     let mut out = soroban_sdk::Vec::new(env);
     for event in env.events().all().events() {
-        let Some(contract_id) = &event.contract_id else { continue };
+        let Some(contract_id) = &event.contract_id else {
+            continue;
+        };
         let xdr::ContractEventBody::V0(body) = &event.body;
         let contract =
             Address::try_from_val(env, &xdr::ScAddress::Contract(contract_id.clone())).unwrap();
@@ -87,15 +95,24 @@ fn records_auth_for_both_swap_parties() {
     let expected = AuthorizedFunction::Contract((
         swap.address.clone(),
         symbol_short!("swap"),
-        (&alice, &bob, &token_a.address, &token_b.address, &100_i128, &50_i128)
+        (
+            &alice,
+            &bob,
+            &token_a.address,
+            &token_b.address,
+            &100_i128,
+            &50_i128,
+        )
             .into_val(&env),
     ));
-    assert!(env.auths().iter().any(|(who, invocation)| {
-        who == &alice && invocation.function == expected.clone()
-    }));
-    assert!(env.auths().iter().any(|(who, invocation)| {
-        who == &bob && invocation.function == expected
-    }));
+    assert!(env
+        .auths()
+        .iter()
+        .any(|(who, invocation)| { who == &alice && invocation.function == expected.clone() }));
+    assert!(env
+        .auths()
+        .iter()
+        .any(|(who, invocation)| { who == &bob && invocation.function == expected }));
 }
 
 #[test]
@@ -110,7 +127,14 @@ fn wrong_signer_cannot_swap() {
         invoke: &MockAuthInvoke {
             contract: &swap.address,
             fn_name: "swap",
-            args: (&alice, &bob, &token_a.address, &token_b.address, 100_i128, 50_i128)
+            args: (
+                &alice,
+                &bob,
+                &token_a.address,
+                &token_b.address,
+                100_i128,
+                50_i128,
+            )
                 .into_val(&env),
             sub_invokes: &[],
         },
@@ -139,14 +163,7 @@ fn successful_two_party_swap() {
     token_b.admin.mint(&bob, &500);
 
     // Alice sends 100 of token_a to Bob; Bob sends 50 of token_b to Alice.
-    swap.swap(
-        &alice,
-        &bob,
-        &token_a.address,
-        &token_b.address,
-        &100,
-        &50,
-    );
+    swap.swap(&alice, &bob, &token_a.address, &token_b.address, &100, &50);
 
     // The swap publishes a single event with both parties as topics.
     let (name, party_a, party_b, data) = last_event(&env);
@@ -161,7 +178,10 @@ fn successful_two_party_swap() {
         Address::try_from_val(&env, &data.get(1).unwrap()).unwrap(),
         token_b.address
     );
-    assert_eq!(i128::try_from_val(&env, &data.get(2).unwrap()).unwrap(), 100);
+    assert_eq!(
+        i128::try_from_val(&env, &data.get(2).unwrap()).unwrap(),
+        100
+    );
     assert_eq!(i128::try_from_val(&env, &data.get(3).unwrap()).unwrap(), 50);
 
     // Alice: 900 A, 50 B. Bob: 100 A, 450 B.
@@ -289,14 +309,7 @@ fn swap_fails_when_token_a_equals_token_b() {
     token_a.admin.mint(&bob, &500);
 
     assert_eq!(
-        swap.try_swap(
-            &alice,
-            &bob,
-            &token_a.address,
-            &token_a.address,
-            &100,
-            &50,
-        ),
+        swap.try_swap(&alice, &bob, &token_a.address, &token_a.address, &100, &50,),
         Err(contract_err(Error::SameToken))
     );
     assert_eq!(token_a.client.balance(&alice), 1000);

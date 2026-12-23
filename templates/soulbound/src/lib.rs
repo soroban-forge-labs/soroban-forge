@@ -6,7 +6,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, Address, Env, String,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, Address,
+    Env, String,
 };
 
 /// Ledgers per day, assuming ~5s per ledger.
@@ -68,9 +69,7 @@ fn remove_token(env: &Env, token_id: u32, owner: &Address) {
     let balance_key = DataKey::Balance(owner.clone());
     let balance = SoulboundContract::balance_of(env.clone(), owner.clone());
     if balance > 0 {
-        env.storage()
-            .persistent()
-            .set(&balance_key, &(balance - 1));
+        env.storage().persistent().set(&balance_key, &(balance - 1));
         extend_persistent_ttl(env, &balance_key);
     }
 }

@@ -234,10 +234,20 @@ fn large_shares_and_totals_overflow_is_reported_as_contract_error() {
 
     let payee = f.payees.get_unchecked(0);
     let result = f.contract.try_releasable(&payee);
-    assert_eq!(result, Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32))));
+    assert_eq!(
+        result,
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::Overflow as u32
+        )))
+    );
 
     let release_result = f.contract.try_release(&payee);
-    assert_eq!(release_result, Err(Ok(soroban_sdk::Error::from_contract_error(Error::Overflow as u32))));
+    assert_eq!(
+        release_result,
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::Overflow as u32
+        )))
+    );
 }
 
 #[test]
@@ -275,7 +285,8 @@ fn storage_ttl_extended_on_state_changes_and_past_default_ttl() {
 
     // Advance ledger past extension threshold (more than 1 day in ledgers)
     let current_ledger = env.ledger().sequence();
-    env.ledger().set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
+    env.ledger()
+        .set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
 
     // Verify remaining TTL dropped below threshold
     env.as_contract(&f.contract_id, || {
@@ -304,7 +315,8 @@ fn storage_ttl_extended_on_state_changes_and_past_default_ttl() {
 
     // Reading shares on a hot path re-extends the persistent entry
     let current_ledger = env.ledger().sequence();
-    env.ledger().set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
+    env.ledger()
+        .set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
     assert_eq!(f.contract.shares(&payee_b), 50);
 
     env.as_contract(&f.contract_id, || {

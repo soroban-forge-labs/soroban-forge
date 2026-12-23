@@ -30,7 +30,6 @@ pub enum Error {
     Overflow = 7,
 }
 
-
 pub const DAY_IN_LEDGERS: u32 = 17_280;
 pub const BALANCE_TTL: u32 = 30 * DAY_IN_LEDGERS;
 pub const BALANCE_TTL_THRESHOLD: u32 = BALANCE_TTL - DAY_IN_LEDGERS;

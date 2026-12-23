@@ -35,7 +35,13 @@ fn setup(env: &Env) -> (StreamingContractClient<'_>, Tok<'_>, Address, Address, 
     let contract_id = env.register(StreamingContract, ());
     let contract = StreamingContractClient::new(env, &contract_id);
 
-    contract.initialize(&sender, &token.address, &recipient, &duration_seconds, &100_000);
+    contract.initialize(
+        &sender,
+        &token.address,
+        &recipient,
+        &duration_seconds,
+        &100_000,
+    );
 
     token.admin.mint(&sender, &100_000);
     contract.fund();

@@ -1,8 +1,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, xdr::ToXdr, Address,
-    Bytes, BytesN, Env, Symbol, Val, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, xdr::ToXdr, Address, Bytes,
+    BytesN, Env, Symbol, Val, Vec,
 };
 
 #[contracterror]
@@ -239,7 +239,11 @@ impl TimelockContract {
 
     /// Propose a new admin (current admin only). The handover completes when
     /// the proposed address calls `accept_admin`.
-    pub fn propose_admin(env: Env, caller: Address, new_admin: Address) -> Result<(), TimelockError> {
+    pub fn propose_admin(
+        env: Env,
+        caller: Address,
+        new_admin: Address,
+    ) -> Result<(), TimelockError> {
         caller.require_auth();
         Self::require_current_admin(&env, &caller)?;
 
@@ -542,7 +546,12 @@ impl TimelockContract {
         }
 
         let first = calls.iter().next().unwrap();
-        let id = Self::hash_batch(env.clone(), calls.clone(), predecessor.clone(), salt.clone());
+        let id = Self::hash_batch(
+            env.clone(),
+            calls.clone(),
+            predecessor.clone(),
+            salt.clone(),
+        );
 
         if env.storage().persistent().has(&DataKey::Op(id.clone())) {
             let state = Self::get_operation_state(env.clone(), id.clone());
@@ -604,8 +613,7 @@ impl TimelockContract {
             salt,
         );
 
-        let mut operation: Operation =
-            read_operation(&env, &id).ok_or(TimelockError::NotQueued)?;
+        let mut operation: Operation = read_operation(&env, &id).ok_or(TimelockError::NotQueued)?;
 
         if operation.cancelled {
             return Err(TimelockError::AlreadyCancelled);
@@ -664,8 +672,7 @@ impl TimelockContract {
 
         let id = Self::hash_batch(env.clone(), calls.clone(), predecessor.clone(), salt);
 
-        let mut operation: Operation =
-            read_operation(&env, &id).ok_or(TimelockError::NotQueued)?;
+        let mut operation: Operation = read_operation(&env, &id).ok_or(TimelockError::NotQueued)?;
 
         if operation.cancelled {
             return Err(TimelockError::AlreadyCancelled);
@@ -706,7 +713,8 @@ impl TimelockContract {
         );
 
         for call in iter {
-            result = env.invoke_contract::<Val>(&call.target, &call.function_name, call.args.clone());
+            result =
+                env.invoke_contract::<Val>(&call.target, &call.function_name, call.args.clone());
         }
 
         Ok(result)
@@ -722,8 +730,7 @@ impl TimelockContract {
             return Err(TimelockError::Unauthorized);
         }
 
-        let mut operation: Operation =
-            read_operation(&env, &id).ok_or(TimelockError::NotQueued)?;
+        let mut operation: Operation = read_operation(&env, &id).ok_or(TimelockError::NotQueued)?;
 
         if operation.executed {
             return Err(TimelockError::AlreadyExecuted);

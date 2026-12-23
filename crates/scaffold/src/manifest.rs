@@ -123,7 +123,11 @@ impl TemplateManifest {
 
     /// Check if the installed forge version meets the template's minimum requirement.
     /// If the template requires a newer version, returns an error with the required and installed versions.
-    pub fn check_version_compatibility(&self, template_name: &str, installed_version: &str) -> Result<()> {
+    pub fn check_version_compatibility(
+        &self,
+        template_name: &str,
+        installed_version: &str,
+    ) -> Result<()> {
         if let Some(required_version) = &self.min_forge_version {
             if compare_versions(installed_version, required_version) == std::cmp::Ordering::Less {
                 return Err(ForgeError::Template(format!(

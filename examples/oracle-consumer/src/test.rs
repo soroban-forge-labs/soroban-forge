@@ -102,7 +102,8 @@ fn storage_ttl_extended_on_deploy_and_past_default_ttl() {
 
     // Advance ledger past extension threshold (more than 1 day in ledgers)
     let current_ledger = env.ledger().sequence();
-    env.ledger().set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
+    env.ledger()
+        .set_sequence_number(current_ledger + DAY_IN_LEDGERS + 10);
 
     // Verify remaining TTL dropped below threshold
     env.as_contract(&consumer.address, || {

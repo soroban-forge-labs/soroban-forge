@@ -184,9 +184,7 @@ impl NftContract {
         let balance_key = DataKey::Balance(from.clone());
         let balance = Self::balance_of(env.clone(), from);
         if balance > 0 {
-            env.storage()
-                .persistent()
-                .set(&balance_key, &(balance - 1));
+            env.storage().persistent().set(&balance_key, &(balance - 1));
             extend_persistent_ttl(&env, &balance_key);
         }
     }
@@ -196,7 +194,8 @@ impl NftContract {
     pub fn approve(env: Env, caller: Address, to: Address, token_id: u32) {
         caller.require_auth();
         let owner = Self::owner_of(env.clone(), token_id);
-        if caller != owner && !Self::is_approved_for_all(env.clone(), owner.clone(), caller.clone()) {
+        if caller != owner && !Self::is_approved_for_all(env.clone(), owner.clone(), caller.clone())
+        {
             panic_with_error!(&env, Error::NotAuthorized);
         }
 
@@ -260,7 +259,8 @@ impl NftContract {
             Self::get_approved(env.clone(), token_id),
             Some(approved) if approved == caller
         );
-        let is_approved_for_all_tokens = Self::is_approved_for_all(env.clone(), owner.clone(), caller.clone());
+        let is_approved_for_all_tokens =
+            Self::is_approved_for_all(env.clone(), owner.clone(), caller.clone());
 
         if !is_owner && !is_approved_for_token && !is_approved_for_all_tokens {
             panic_with_error!(&env, Error::NotAuthorized);
