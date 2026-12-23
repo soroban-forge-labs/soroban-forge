@@ -55,7 +55,8 @@ Adding a new module = new crate implementing `ForgePlugin` + one line in
   interface`, bindings generation) and the fixed 5 s connectivity check in
   `doctor` do not use it.
 - `soroban-forge completions <shell>` accepts `bash`, `zsh`, `fish` and
-  `powershell`.
+  `powershell`; running it without a shell prints usage listing those
+  shells.
 
 ## Tests
 
