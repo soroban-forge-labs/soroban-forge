@@ -17,6 +17,10 @@ permissions:
 env:
   MDBOOK_VERSION: v0.5.4
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: build book
