@@ -1,7 +1,8 @@
 use super::*;
 use receiver::{ActionPerformed, Receiver};
 use soroban_sdk::testutils::{Address as _, Events as _};
-use soroban_sdk::{symbol_short, Address, Env, Event};
+use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
+use soroban_sdk::{symbol_short, Address, Env, Error, Event};
 
 /// Every event published so far as `(contract, topics, data)` tuples.
 ///
@@ -65,6 +66,29 @@ fn test_cross_contract_call_with_auth() {
 
     // Verify the call succeeded and returned the message
     assert_eq!(result, message);
+}
+
+#[test]
+fn test_cross_contract_call_rejects_missing_auth() {
+    let env = Env::default();
+    let receiver_contract = env.register(Receiver, ());
+    let caller_contract = env.register(Caller, ());
+    let caller = CallerClient::new(&env, &caller_contract);
+    let target_user = Address::generate(&env);
+
+    let result = caller.try_invoke_receiver(
+        &receiver_contract,
+        &target_user,
+        &symbol_short!("test"),
+    );
+
+    assert_eq!(
+        result,
+        Err(Ok(Error::from_type_and_code(
+            ScErrorType::Context,
+            ScErrorCode::InvalidAction,
+        )))
+    );
 }
 
 #[test]
