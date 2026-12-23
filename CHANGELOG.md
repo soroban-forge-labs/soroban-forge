@@ -29,6 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `amm`, `allowlist-token` and `staking` templates ship a `Cargo.lock` (#777, #778, #790)
 ### Fixed
 
+- `man` now accepts both `--out-dir DIR` and `--out-dir=DIR` and rejects a missing directory value (#888)
 - `flash-loan` template: the pool now extends its instance TTL on construction
   and on every `deposit`, `withdraw` and `flash_loan` call, and stores each
   depositor's LP shares in a persistent entry that is renewed on write and on
