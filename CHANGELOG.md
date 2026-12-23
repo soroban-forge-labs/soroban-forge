@@ -32,6 +32,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `soroban-forge completions` without a shell now prints the completions
   usage listing the supported shells (bash, zsh, fish, powershell) and
   exits with a usage error, instead of `unknown shell ``` (#886)
+- `completions` and `man` shortcuts now work when global flags come before
+  the subcommand (e.g. `soroban-forge -q completions bash`,
+  `soroban-forge --color never man`); previously they fell through to normal
+  dispatch (#887)
 - `flash-loan` template: the pool now extends its instance TTL on construction
   and on every `deposit`, `withdraw` and `flash_loan` call, and stores each
   depositor's LP shares in a persistent entry that is renewed on write and on

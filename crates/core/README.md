@@ -56,7 +56,9 @@ Adding a new module = new crate implementing `ForgePlugin` + one line in
   `doctor` do not use it.
 - `soroban-forge completions <shell>` accepts `bash`, `zsh`, `fish` and
   `powershell`; running it without a shell prints usage listing those
-  shells.
+  shells. Global flags may precede `completions` and `man`
+  (e.g. `soroban-forge -q completions bash`,
+  `soroban-forge --color never man`).
 
 ## Tests
 
