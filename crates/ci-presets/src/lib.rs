@@ -117,7 +117,7 @@ fn project_name(dir: &Path, ctx: &ForgeContext) -> String {
 
 /// Parse a `--template` file: a sequence of `# ci-init-step: <name>` blocks,
 /// each followed by the replacement YAML list item for that step.
-fn parse_step_template(raw: &str) -> Result<BTreeMap<String, String>> {
+pub fn parse_step_template(raw: &str) -> Result<BTreeMap<String, String>> {
     let mut steps: BTreeMap<String, String> = BTreeMap::new();
     let mut current: Option<(String, String)> = None;
     for line in raw.split_inclusive('\n') {
@@ -669,6 +669,34 @@ fn diff_spawn_error(path: &Path, error: std::io::Error) -> ForgeError {
 
 pub struct CiPresetsPlugin;
 
+/// Arguments shared by `ci-init` and `init --ci`.
+pub fn ci_init_args() -> Vec<Arg> {
+    vec![
+        Arg::new("provider").long("provider").default_value("github")
+            .help("CI provider(s) — one of `github`, `gitlab`, `circleci`, `azure`, `bitbucket`, `woodpecker`, `buildkite`, or a comma-separated list (e.g. `github,gitlab`)"),
+        Arg::new("deploy").long("deploy").action(ArgAction::SetTrue),
+        Arg::new("security-scan").long("security-scan").action(ArgAction::SetTrue),
+        Arg::new("coverage").long("coverage").action(ArgAction::SetTrue),
+        Arg::new("actionlint").long("actionlint").action(ArgAction::SetTrue),
+        Arg::new("healthcheck").long("healthcheck").action(ArgAction::SetTrue),
+        Arg::new("matrix").long("matrix").action(ArgAction::SetTrue),
+        Arg::new("stale").long("stale").action(ArgAction::SetTrue),
+        Arg::new("msrv").long("msrv").value_name("VERSION")
+            .help("Minimum supported Rust version (e.g. 1.84 or 1.84.0)"),
+        Arg::new("max-size").long("max-size").value_name("BYTES")
+            .value_parser(clap::value_parser!(u64)),
+        Arg::new("dependabot").long("dependabot").action(ArgAction::SetTrue),
+        Arg::new("release").long("release").action(ArgAction::SetTrue),
+        Arg::new("diff").long("diff").action(ArgAction::SetTrue),
+        Arg::new("path").long("path"),
+        Arg::new("template").long("template").value_name("FILE")
+            .help("Replace named `ci-init-step` blocks; FILE holds `# ci-init-step: <name>` blocks, each followed by its replacement YAML step"),
+        Arg::new("force").long("force").action(ArgAction::SetTrue),
+        Arg::new("remove").long("remove").action(ArgAction::SetTrue)
+            .help("Remove the files this provider's preset would have written (only forge-generated files; use --force to override)"),
+    ]
+}
+
 impl ForgePlugin for CiPresetsPlugin {
     fn name(&self) -> &'static str {
         "ci-init"
@@ -677,43 +705,7 @@ impl ForgePlugin for CiPresetsPlugin {
     fn command(&self) -> Command {
         Command::new("ci-init")
             .about("Write CI/CD workflows")
-            .arg(
-                Arg::new("provider")
-                    .long("provider")
-                    .default_value("github")
-                    .help("CI provider(s) — one of `github`, `gitlab`, `circleci`, `azure`, `bitbucket`, `woodpecker`, `buildkite`, or a comma-separated list (e.g. `github,gitlab`)"),
-            )
-            .arg(Arg::new("deploy").long("deploy").action(ArgAction::SetTrue))
-            .arg(Arg::new("security-scan").long("security-scan").action(ArgAction::SetTrue))
-            .arg(Arg::new("coverage").long("coverage").action(ArgAction::SetTrue))
-            .arg(Arg::new("actionlint").long("actionlint").action(ArgAction::SetTrue))
-            .arg(Arg::new("healthcheck").long("healthcheck").action(ArgAction::SetTrue))
-            .arg(Arg::new("matrix").long("matrix").action(ArgAction::SetTrue))
-            .arg(Arg::new("stale").long("stale").action(ArgAction::SetTrue))
-            .arg(
-                Arg::new("msrv")
-                    .long("msrv")
-                    .value_name("VERSION")
-                    .help("Minimum supported Rust version (e.g. 1.84 or 1.84.0)"),
-            )
-            .arg(Arg::new("max-size").long("max-size").value_name("BYTES").value_parser(clap::value_parser!(u64)))
-            .arg(Arg::new("dependabot").long("dependabot").action(ArgAction::SetTrue))
-            .arg(Arg::new("release").long("release").action(ArgAction::SetTrue))
-            .arg(Arg::new("diff").long("diff").action(ArgAction::SetTrue))
-            .arg(Arg::new("path").long("path"))
-            .arg(
-                Arg::new("template")
-                    .long("template")
-                    .value_name("FILE")
-                    .help("Replace named `ci-init-step` blocks; FILE holds `# ci-init-step: <name>` blocks, each followed by its replacement YAML step"),
-            )
-            .arg(Arg::new("force").long("force").action(ArgAction::SetTrue))
-            .arg(
-                Arg::new("remove")
-                    .long("remove")
-                    .action(ArgAction::SetTrue)
-                    .help("Remove the files this provider's preset would have written (only forge-generated files; use --force to override)"),
-            )
+            .args(ci_init_args())
     }
 
     fn run(&self, matches: &ArgMatches, ctx: &ForgeContext) -> Result<()> {
