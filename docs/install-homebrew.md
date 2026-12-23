@@ -59,7 +59,15 @@ man soroban-forge-new
 ```
 
 If you installed `soroban-forge` some other way (`cargo install`, a manual
-download), generate the completions yourself:
+download), generate the man pages into a directory of your choice using either
+option form (if omitted, pages are written to the current directory):
+
+```sh
+soroban-forge man --out-dir ./man
+soroban-forge man --out-dir=./man
+```
+
+Generate completions yourself as well:
 
 ```sh
 # bash
