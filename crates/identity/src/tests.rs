@@ -246,6 +246,39 @@ fn friendbot_already_funded_response_is_classified_from_fixture() {
     assert_eq!(outcome.status(), "already_funded");
 }
 
+fn friendbot_error(status: u16, body: &str) -> ureq::Error {
+    ureq::Error::Status(status, ureq::Response::new(status, "Error", body).unwrap())
+}
+
+#[test]
+fn already_funded_friendbot_400_is_classified_as_already_funded() {
+    // Moved from deploy (#885): friendbot's own detail and the Horizon
+    // result codes it can relay all mean "nothing to fund", not failure.
+    for body in [
+        r#"{"title":"Bad Request","status":400,"detail":"account already funded to starting balance"}"#,
+        r#"{"status":400,"extras":{"result_codes":{"operations":["op_already_exists"]}}}"#,
+        r#"{"status":400,"detail":"createAccountAlreadyExist (AAAAAAAAAGT/////AAAAAQ==)"}"#,
+    ] {
+        assert_eq!(
+            classify_friendbot_error(friendbot_error(400, body)).unwrap(),
+            FundingOutcome::AlreadyFunded { balance_xlm: None },
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn genuine_friendbot_failures_are_still_errors() {
+    for (status, body) in [
+        (400, r#"{"status":400,"detail":"invalid address"}"#),
+        (429, "rate limited"),
+        (500, "internal error"),
+    ] {
+        let err = classify_friendbot_error(friendbot_error(status, body)).unwrap_err();
+        assert!(err.to_string().contains("friendbot request failed"), "{err}");
+    }
+}
+
 #[test]
 fn friendbot_account_response_is_classified_as_newly_funded() {
     let body = r#"{"balances":[{"asset_type":"native","balance":"10000.0000000"}]}"#;

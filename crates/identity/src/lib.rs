@@ -570,12 +570,10 @@ pub fn fund_friendbot(
     };
 
     log::debug!("requesting friendbot: {url}");
-    let response = http_get(&url, timeout).map_err(|e| {
-        ForgeError::Other(format!(
-            "friendbot request failed: {e}\n  \
-             hint: check your network connection, or the account may already be funded"
-        ))
-    })?;
+    let response = match http_get(&url, timeout) {
+        Ok(response) => response,
+        Err(e) => return classify_friendbot_error(e),
+    };
     let body = response
         .into_string()
         .map_err(|e| ForgeError::Other(format!("reading friendbot response: {e}")))?;
@@ -583,11 +581,44 @@ pub fn fund_friendbot(
     parse_friendbot_response(&body)
 }
 
+/// Whether a friendbot error body says the account already exists.
+///
+/// Covers friendbot's own "already funded" detail as well as the Horizon
+/// `op_already_exists` / `createAccountAlreadyExist` result it can relay.
+/// Shared by `identity fund` and `deploy --fund` (#885).
+fn is_already_funded_body(body: &str) -> bool {
+    let body = body.to_ascii_lowercase();
+    [
+        "already funded",
+        "already been funded",
+        "already exists",
+        "op_already_exists",
+        "createaccountalreadyexist",
+    ]
+    .iter()
+    .any(|marker| body.contains(marker))
+}
+
+/// Separate friendbot's "already funded" 400 from a genuine failure.
+fn classify_friendbot_error(error: ureq::Error) -> Result<FundingOutcome> {
+    let message = error.to_string();
+    if let ureq::Error::Status(400, response) = error {
+        let body = response.into_string().unwrap_or_default();
+        if is_already_funded_body(&body) {
+            return Ok(FundingOutcome::AlreadyFunded {
+                balance_xlm: parse_native_balance(&body),
+            });
+        }
+    }
+    Err(ForgeError::Other(format!(
+        "friendbot request failed: {message}\n  \
+         hint: check your network connection, or the account may already be funded"
+    )))
+}
+
 fn parse_friendbot_response(body: &str) -> Result<FundingOutcome> {
     let parsed: Option<serde_json::Value> = serde_json::from_str(body).ok();
-    let lower_body = body.to_ascii_lowercase();
-    let already_funded = lower_body.contains("already funded")
-        || lower_body.contains("already been funded")
+    let already_funded = is_already_funded_body(body)
         || parsed
             .as_ref()
             .and_then(|value| value.get("already_funded"))
