@@ -1,6 +1,7 @@
 use super::*;
 use soroban_sdk::testutils::{Address as _, Events as _};
-use soroban_sdk::{symbol_short, Address, Env, Event};
+use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
+use soroban_sdk::{symbol_short, Address, Env, Error, Event};
 
 /// Every event published so far as `(contract, topics, data)` tuples.
 ///
@@ -48,6 +49,24 @@ fn test_authorized_action() {
     let result = client.authorized_action(&caller, &message);
 
     assert_eq!(result, message);
+}
+
+#[test]
+fn test_authorized_action_rejects_missing_auth() {
+    let env = Env::default();
+    let contract = env.register(Receiver, ());
+    let client = ReceiverClient::new(&env, &contract);
+    let caller = Address::generate(&env);
+
+    let result = client.try_authorized_action(&caller, &symbol_short!("test"));
+
+    assert_eq!(
+        result,
+        Err(Ok(Error::from_type_and_code(
+            ScErrorType::Context,
+            ScErrorCode::InvalidAction,
+        )))
+    );
 }
 
 #[test]
