@@ -12,6 +12,7 @@ jobs:
   build:
     name: Resolve templates and latest SDK
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     outputs:
       templates: ${{ steps.list.outputs.templates }}
       sdk-version: ${{ steps.sdk.outputs.version }}
@@ -43,6 +44,7 @@ jobs:
     name: "${{ matrix.template }} with soroban-sdk ${{ needs.build.outputs.sdk-version }}"
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

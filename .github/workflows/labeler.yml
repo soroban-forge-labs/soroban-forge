@@ -17,6 +17,7 @@ jobs:
   label:
     name: apply module labels
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/labeler@v5
         with:

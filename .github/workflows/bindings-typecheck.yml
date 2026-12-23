@@ -25,6 +25,7 @@ jobs:
   typecheck:
     name: "bindings ts --react: ${{ matrix.template }}"
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +87,7 @@ jobs:
   python-typecheck:
     name: "bindings py: ${{ matrix.template }}"
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
