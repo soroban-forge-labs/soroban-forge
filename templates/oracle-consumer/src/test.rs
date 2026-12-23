@@ -64,9 +64,18 @@ fn convert_scales_by_the_oracle_price() {
     assert_eq!(converted, 12_345_678_901_234);
 }
 
+fn assert_contract_error<T>(
+    result: Result<T, Result<soroban_sdk::Error, soroban_sdk::InvokeError>>,
+    expected: Error,
+) {
+    assert!(matches!(
+        result,
+        Err(Ok(error)) if error == soroban_sdk::Error::from_contract_error(expected as u32)
+    ));
+}
+
 #[test]
-#[should_panic]
-fn get_price_panics_when_the_oracle_has_no_data() {
+fn get_price_returns_price_unavailable_when_the_oracle_has_no_data() {
     let env = Env::default();
     let oracle_id = env.register(MockOracle, ());
     let asset = Symbol::new(&env, "XLM");
@@ -79,7 +88,38 @@ fn get_price_panics_when_the_oracle_has_no_data() {
     );
     let consumer = OracleConsumerContractClient::new(&env, &consumer_id);
 
-    consumer.get_price();
+    assert_contract_error(consumer.try_get_price(), Error::PriceUnavailable);
+}
+
+#[test]
+fn get_price_rejects_a_stale_price() {
+    let env = Env::default();
+    let (consumer, oracle_id, asset) = setup(&env);
+    MockOracleClient::new(&env, &oracle_id).set_price(&asset, &12_345_678_901_234, &995_000);
+
+    assert_contract_error(consumer.try_get_price(), Error::StalePrice);
+}
+
+#[test]
+fn get_price_rejects_zero_and_negative_prices() {
+    let env = Env::default();
+    let (consumer, oracle_id, asset) = setup(&env);
+    let oracle = MockOracleClient::new(&env, &oracle_id);
+
+    oracle.set_price(&asset, &0, &1_000_000);
+    assert_contract_error(consumer.try_get_price(), Error::InvalidPrice);
+
+    oracle.set_price(&asset, &-1, &1_000_000);
+    assert_contract_error(consumer.try_get_price(), Error::InvalidPrice);
+}
+
+#[test]
+fn convert_returns_arithmetic_overflow_for_an_unrepresentable_product() {
+    let env = Env::default();
+    let (consumer, oracle_id, asset) = setup(&env);
+    MockOracleClient::new(&env, &oracle_id).set_price(&asset, &i128::MAX, &1_000_000);
+
+    assert_contract_error(consumer.try_convert(&2), Error::ArithmeticOverflow);
 }
 
 #[test]
