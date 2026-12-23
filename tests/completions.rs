@@ -22,3 +22,18 @@ fn completions_help_lists_powershell() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("powershell"), "{stdout}");
 }
+
+#[test]
+fn completions_without_shell_prints_usage_listing_supported_shells() {
+    let output = Command::new(env!("CARGO_BIN_EXE_soroban-forge"))
+        .args(["completions"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let combined = String::from_utf8(output.stderr).unwrap();
+    assert!(combined.contains("Usage:"), "{combined}");
+    for shell in ["bash", "zsh", "fish", "powershell"] {
+        assert!(combined.contains(shell), "missing {shell}: {combined}");
+    }
+    assert!(!combined.contains("unknown shell"), "{combined}");
+}
