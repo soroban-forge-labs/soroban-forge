@@ -4,7 +4,7 @@ use std::path::Path;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use serde::Serialize;
-use soroban_forge_ci_presets::GenerateOptions;
+use soroban_forge_ci_presets::{ci_init_args, GenerateOptions};
 use soroban_forge_core::{ForgeContext, ForgeError, ForgePlugin, Result};
 
 #[derive(Serialize)]
@@ -110,11 +110,6 @@ impl ForgePlugin for InitPlugin {
         Command::new("init")
             .about("Add soroban-forge configuration to an existing contract project")
             .arg(
-                Arg::new("path")
-                    .long("path")
-                    .help("Existing contract project directory [default: current directory]"),
-            )
-            .arg(
                 Arg::new("tests")
                     .long("tests")
                     .alias("test")
@@ -127,45 +122,7 @@ impl ForgePlugin for InitPlugin {
                     .action(ArgAction::SetTrue)
                     .help("Also add the default GitHub CI workflows"),
             )
-            .arg(
-                Arg::new("provider")
-                    .long("provider")
-                    .default_value("github"),
-            )
-            .arg(Arg::new("deploy").long("deploy").action(ArgAction::SetTrue))
-            .arg(
-                Arg::new("security-scan")
-                    .long("security-scan")
-                    .action(ArgAction::SetTrue),
-            )
-            .arg(
-                Arg::new("coverage")
-                    .long("coverage")
-                    .action(ArgAction::SetTrue),
-            )
-            .arg(
-                Arg::new("actionlint")
-                    .long("actionlint")
-                    .action(ArgAction::SetTrue),
-            )
-            .arg(
-                Arg::new("healthcheck")
-                    .long("healthcheck")
-                    .action(ArgAction::SetTrue),
-            )
-            .arg(Arg::new("matrix").long("matrix").action(ArgAction::SetTrue))
-            .arg(Arg::new("stale").long("stale").action(ArgAction::SetTrue))
-            .arg(
-                Arg::new("dependabot")
-                    .long("dependabot")
-                    .action(ArgAction::SetTrue),
-            )
-            .arg(Arg::new("msrv").long("msrv"))
-            .arg(
-                Arg::new("max-size")
-                    .long("max-size")
-                    .value_parser(clap::value_parser!(u64)),
-            )
+            .args(ci_init_args())
     }
 
     fn run(&self, matches: &ArgMatches, ctx: &ForgeContext) -> Result<()> {
@@ -188,6 +145,15 @@ impl ForgePlugin for InitPlugin {
 
         let mut ci_files = Vec::new();
         if matches.get_flag("ci") {
+            let step_overrides = match matches.get_one::<String>("template") {
+                Some(path) => {
+                    let path = ctx.cwd.join(path);
+                    let raw = std::fs::read_to_string(&path)
+                        .map_err(ForgeError::io(format!("reading {}", path.display())))?;
+                    soroban_forge_ci_presets::parse_step_template(&raw)?
+                }
+                None => Default::default(),
+            };
             let options = GenerateOptions {
                 deploy: matches.get_flag("deploy"),
                 security_scan: matches.get_flag("security-scan"),
@@ -199,6 +165,7 @@ impl ForgePlugin for InitPlugin {
                 dependabot: matches.get_flag("dependabot"),
                 msrv: matches.get_one::<String>("msrv").cloned(),
                 max_size: matches.get_one::<u64>("max-size").copied(),
+                step_overrides,
                 ..Default::default()
             };
             let providers = soroban_forge_ci_presets::parse_providers(
@@ -207,16 +174,21 @@ impl ForgePlugin for InitPlugin {
                     .expect("default provider"),
             )?;
             for provider in providers {
-                match soroban_forge_ci_presets::generate(
-                    &dir,
-                    &provider,
-                    &project.name,
-                    options.deploy,
-                    false,
-                    &options,
-                    false,
-                    false,
-                ) {
+                let result = if matches.get_flag("remove") {
+                    soroban_forge_ci_presets::remove(&dir, &provider, matches.get_flag("force"))
+                } else {
+                    soroban_forge_ci_presets::generate(
+                        &dir,
+                        &provider,
+                        &project.name,
+                        options.deploy,
+                        matches.get_flag("release"),
+                        &options,
+                        matches.get_flag("force"),
+                        matches.get_flag("diff"),
+                    )
+                };
+                match result {
                     Ok(files) => ci_files.extend(files),
                     Err(error) => {
                         for file in test_files.iter().chain(ci_files.iter()) {
@@ -252,6 +224,8 @@ impl ForgePlugin for InitPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use soroban_forge_ci_presets::CiPresetsPlugin;
+    use std::collections::BTreeSet;
 
     #[test]
     fn initializes_an_existing_crate_without_rewriting_its_manifest() {
@@ -287,5 +261,34 @@ mod tests {
             std::fs::read_to_string(dir.path().join("forge.toml")).unwrap(),
             "keep = \"me\"\n"
         );
+    }
+
+    #[test]
+    fn init_ci_accepts_the_same_arguments_as_ci_init() {
+        let mut ci_command = CiPresetsPlugin.command();
+        ci_command.build();
+        let ci_args: BTreeSet<_> = ci_command
+            .get_arguments()
+            .map(|arg| arg.get_id().as_str().to_owned())
+            .collect();
+        let mut init_command = InitPlugin.command();
+        init_command.build();
+        let init_args: BTreeSet<_> = init_command
+            .get_arguments()
+            .map(|arg| arg.get_id().as_str().to_owned())
+            .collect();
+        assert!(
+            ci_args.is_subset(&init_args),
+            "init --ci is missing ci-init arguments: {:?}",
+            ci_args.difference(&init_args).collect::<Vec<_>>()
+        );
+
+        let matches = InitPlugin
+            .command()
+            .try_get_matches_from(["init", "--ci", "--release", "--diff", "--remove"])
+            .unwrap();
+        assert!(matches.get_flag("release"));
+        assert!(matches.get_flag("diff"));
+        assert!(matches.get_flag("remove"));
     }
 }

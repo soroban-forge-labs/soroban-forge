@@ -1470,23 +1470,10 @@ impl ForgePlugin for DoctorPlugin {
                 "Check that Rust, the wasm32v1-none target and stellar-cli are installed, \
                  and that the project's soroban-sdk is up to date",
             )
-            .arg(
-                Arg::new("json")
-                    .long("json")
-                    .action(ArgAction::SetTrue)
-                    .help("Output check results as JSON"),
-            )
             .arg(Arg::new("fix").long("fix").action(ArgAction::SetTrue).help(
                 "Attempt to install missing toolchain components \
                          (rustup target add, cargo install), then re-check",
             ))
-            .arg(
-                Arg::new("yes")
-                    .long("yes")
-                    .short('y')
-                    .action(ArgAction::SetTrue)
-                    .help("Assume \"yes\"; run --fix remedies without prompting"),
-            )
             .arg(
                 Arg::new("build")
                     .long("build")
@@ -1511,10 +1498,10 @@ impl ForgePlugin for DoctorPlugin {
     }
 
     fn run(&self, matches: &ArgMatches, ctx: &ForgeContext) -> Result<()> {
-        let use_json = ctx.json || matches.get_flag("json");
+        let use_json = ctx.json;
         let do_fix = matches.get_flag("fix");
         let do_build = matches.get_flag("build");
-        let assume_yes = ctx.yes || matches.get_flag("yes");
+        let assume_yes = ctx.yes;
         let selected_check = matches.get_one::<String>("check").map(String::as_str);
         let list_checks = matches.get_flag("list-checks");
 
