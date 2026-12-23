@@ -61,6 +61,39 @@ fn deposit_and_release() {
 
     let token = token_contract::Client::new(&env, &token_id);
     assert_eq!(token.balance(&recipient), 500);
+
+    assert_eq!(
+        escrow.try_approve_release(),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::FundsNotDepositedYet as u32
+        )))
+    );
+}
+
+#[test]
+fn non_approver_cannot_approve_release() {
+    let env = Env::default();
+    let depositor = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    let approver = Address::generate(&env);
+    let (escrow, _) = setup(&env, &depositor, &recipient, &approver, 100, 1000);
+    escrow.deposit();
+
+    env.mock_auths(&[]);
+    let stranger = Address::generate(&env);
+    env.mock_auths(&[MockAuth {
+        address: &stranger,
+        invoke: &MockAuthInvoke {
+            contract: &escrow.address,
+            fn_name: "approve_release",
+            args: ().into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+
+    // The approver's require_auth rejects this as an authorization failure.
+    let result = escrow.try_approve_release();
+    assert!(result.is_err(), "unexpected approval result: {result:?}");
 }
 
 #[test]
@@ -102,7 +135,6 @@ fn refund_after_timeout() {
 }
 
 #[test]
-#[should_panic]
 fn refund_before_timeout_fails() {
     let env = Env::default();
     let depositor = Address::generate(&env);
@@ -111,5 +143,10 @@ fn refund_before_timeout_fails() {
 
     let (escrow, _) = setup(&env, &depositor, &recipient, &approver, 100, 1000);
     escrow.deposit();
-    escrow.refund_on_timeout(); // should panic — timeout not reached
+    assert_eq!(
+        escrow.try_refund_on_timeout(),
+        Err(Ok(soroban_sdk::Error::from_contract_error(
+            Error::TimeoutHasNotBeenReachedYet as u32
+        )))
+    );
 }
