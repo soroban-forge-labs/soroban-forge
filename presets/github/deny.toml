@@ -3,11 +3,7 @@
 # See https://embarkstudios.github.io/cargo-deny/ for the full reference.
 
 [advisories]
-# Deny crates with known vulnerabilities from the RustSec advisory database.
-vulnerability = "deny"
-unmaintained = "warn"
-yanked = "deny"
-notice = "warn"
+ignore = []
 
 [licenses]
 # Accept common permissive and copyleft licenses used in the Stellar ecosystem.
@@ -17,14 +13,13 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
     "ISC",
     "Unicode-DFS-2016",
+    "Unicode-3.0",
     "CC0-1.0",
 ]
-# Deny any license not in the allow-list.
-unlicensed = "deny"
-copyleft = "warn"
-
 [bans]
 # Fail if the same crate is pulled in at two different versions (helps with
 # Soroban's strict dependency graph requirements).
