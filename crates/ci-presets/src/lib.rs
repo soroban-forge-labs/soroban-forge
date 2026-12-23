@@ -948,8 +948,7 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false,
-        )
+            false, false,)
         .unwrap();
         assert_eq!(
             default_written,
@@ -974,8 +973,7 @@ mod tests {
                 coverage: true,
                 ..Default::default()
             },
-            false,
-        )
+            false, false,)
         .unwrap();
         assert!(coverage_written
             .iter()
@@ -1009,8 +1007,7 @@ mod tests {
             false,
             false,
             &opts,
-            false,
-        )
+            false, false,)
         .unwrap();
 
         let workflow_path = dir.path().join(".github/workflows/build-test.yml");
@@ -1028,8 +1025,7 @@ mod tests {
             false,
             false,
             &opts,
-            true,
-        )
+            true, false,)
         .unwrap();
 
         let regenerated = std::fs::read_to_string(workflow_path).unwrap();
@@ -1071,8 +1067,7 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false,
-        )
+            false, false,)
         .unwrap();
         assert_eq!(written, vec!["azure-pipelines.yml"]);
         let contents = std::fs::read_to_string(dir.path().join("azure-pipelines.yml")).unwrap();
@@ -1096,8 +1091,7 @@ mod tests {
                 max_size: Some(32_768),
                 ..base_opts()
             },
-            false,
-        )
+            false, false,)
         .unwrap();
         assert_eq!(written, vec!["Jenkinsfile"]);
 
@@ -1134,8 +1128,7 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false,
-        )
+            false, false,)
         .unwrap();
         assert_eq!(written, vec!["bitbucket-pipelines.yml"]);
     }
@@ -1150,8 +1143,7 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false,
-        )
+            false, false,)
         .unwrap();
         assert_eq!(written, vec![".woodpecker.yml"]);
         let contents = std::fs::read_to_string(dir.path().join(".woodpecker.yml")).unwrap();
@@ -1172,8 +1164,7 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false,
-        )
+            false, false,)
         .unwrap();
         assert_eq!(written, vec![".buildkite/pipeline.yml"]);
         let contents = std::fs::read_to_string(dir.path().join(".buildkite/pipeline.yml")).unwrap();
@@ -1274,8 +1265,7 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false,
-        )
+            false, false,)
         .unwrap();
         let contents = std::fs::read_to_string(dir.path().join(".buildkite/pipeline.yml")).unwrap();
         assert_valid_buildkite_pipeline(&contents);
@@ -1289,7 +1279,7 @@ mod tests {
     #[test]
     fn github_release_preset_is_emitted_when_requested() {
         let dir = tempfile::tempdir().unwrap();
-        let written = generate(dir.path(), "github", "my-contract", false, true, &base_opts(), false).unwrap();
+        let written = generate(dir.path(), "github", "my-contract", false, true, &base_opts(), false, false,).unwrap();
         assert!(written.iter().any(|path| path == ".github/workflows/release.yml"));
         let contents = std::fs::read_to_string(dir.path().join(".github/workflows/release.yml")).unwrap();
         assert!(contents.contains("cargo build --target wasm32v1-none --release --locked"));
@@ -1306,7 +1296,7 @@ mod tests {
     #[test]
     fn github_release_preset_signs_after_reproducibility_checks() {
         let dir = tempfile::tempdir().unwrap();
-        generate(dir.path(), "github", "my-contract", false, true, &base_opts(), false).unwrap();
+        generate(dir.path(), "github", "my-contract", false, true, &base_opts(), false, false,).unwrap();
         let contents = std::fs::read_to_string(dir.path().join(".github/workflows/release.yml")).unwrap();
         let doc: serde_yaml::Value = serde_yaml::from_str(&contents).expect("valid YAML");
         let steps = doc["jobs"]["build-and-release"]["steps"]
@@ -1377,8 +1367,7 @@ mod tests {
                 deploy: true,
                 ..base_opts()
             },
-            false,
-        )
+            false, false,)
         .unwrap();
         let contents = std::fs::read_to_string(
             dir.path().join(".github/workflows/testnet-deploy.yml"),
@@ -1485,8 +1474,7 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false,
-        )
+            false, false,)
         .unwrap();
         // gitlab
         let gitlab_written = generate(
@@ -1496,8 +1484,7 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false,
-        )
+            false, false,)
         .unwrap();
 
         // Each provider wrote at least one file.
@@ -1569,8 +1556,7 @@ mod tests {
             false,
             false,
             &base_opts(),
-            false,
-        )
+            false, false,)
         .unwrap();
         // Confirm the files are on disk.
         for rel in &written {
@@ -1652,7 +1638,7 @@ mod tests {
     fn remove_preserves_unrelated_user_files() {
         let dir = tempfile::tempdir().unwrap();
         let opts = GenerateOptions::default();
-        let written = generate(dir.path(), "github", "demo", false, false, &opts, false).unwrap();
+        let written = generate(dir.path(), "github", "demo", false, false, &opts, false, false,).unwrap();
         assert!(!written.is_empty());
 
         let wf_dir = dir.path().join(".github/workflows");
@@ -1670,7 +1656,7 @@ mod tests {
     fn remove_deletes_gitlab_preset_files() {
         let dir = tempfile::tempdir().unwrap();
         let opts = GenerateOptions::default();
-        let written = generate(dir.path(), "gitlab", "demo", false, false, &opts, false).unwrap();
+        let written = generate(dir.path(), "gitlab", "demo", false, false, &opts, false, false,).unwrap();
         assert_eq!(written, vec![".gitlab-ci.yml".to_string()]);
         assert!(dir.path().join(".gitlab-ci.yml").exists());
 
@@ -1682,7 +1668,7 @@ mod tests {
     #[test]
     fn remove_deletes_jenkins_preset_file() {
         let dir = tempfile::tempdir().unwrap();
-        let written = generate(dir.path(), "jenkins", "demo", false, false, &base_opts(), false)
+        let written = generate(dir.path(), "jenkins", "demo", false, false, &base_opts(), false, false,)
             .unwrap();
         assert_eq!(written, vec!["Jenkinsfile"]);
         assert!(dir.path().join("Jenkinsfile").exists());

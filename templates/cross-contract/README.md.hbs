@@ -1,4 +1,6 @@
-# Cross-Contract Call Example
+# {{project_name}}
+
+Cross-contract call example.
 
 A two-contract Soroban project demonstrating:
 
@@ -29,6 +31,8 @@ Build both contracts:
 
 ```sh
 cargo build --release
+# or build the deployable wasm with the Stellar CLI
+stellar contract build
 ```
 
 Build individual contracts:
@@ -36,6 +40,15 @@ Build individual contracts:
 ```sh
 cargo build -p receiver --release
 cargo build -p caller --release
+```
+
+## Deploying
+
+Build both contracts, then deploy each one to testnet:
+
+```sh
+stellar contract deploy --wasm target/wasm32v1-none/release/receiver.wasm --source <identity> --network testnet
+stellar contract deploy --wasm target/wasm32v1-none/release/caller.wasm --source <identity> --network testnet
 ```
 
 ## Testing
