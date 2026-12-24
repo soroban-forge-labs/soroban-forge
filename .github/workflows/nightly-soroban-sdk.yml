@@ -18,6 +18,11 @@ jobs:
       sdk-version: ${{ steps.sdk.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Test SDK version check
+        run: python3 -m unittest discover -s scripts -p 'test_check_soroban_sdk.py'
+      - name: Resolve latest stable soroban-sdk and check default major
+        id: sdk
+        run: python3 scripts/check-soroban-sdk.py --github-output "$GITHUB_OUTPUT"
       - name: Install Rust
         uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
       - name: Build soroban-forge
@@ -27,13 +32,6 @@ jobs:
         run: |
           templates=$(./target/release/soroban-forge new --list-templates --json | jq -c '.templates')
           echo "templates=$templates" >> "$GITHUB_OUTPUT"
-      - name: Resolve latest soroban-sdk
-        id: sdk
-        run: |
-          version=$(curl -fsSL https://crates.io/api/v1/crates/soroban-sdk | jq -r '.crate.max_version')
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Testing bundled contracts against soroban-sdk $version"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: soroban-forge-bin
