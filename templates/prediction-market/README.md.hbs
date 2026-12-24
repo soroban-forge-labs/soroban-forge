@@ -70,6 +70,21 @@ contract spec.
 | `Claimed` | `"claim"`, `to` | `payout` |
 | `Refunded` | `"refund"`, `to` | `amount` |
 
+## Storage lifetime
+
+Market settings, pools and the outcome share instance storage; every successful
+state-changing call renews its TTL. Stakes and payout markers use persistent
+storage and are renewed when written or read. `TTL_THRESHOLD` (29 days) and
+`TTL_EXTEND_TO` (30 days) use 17,280 ledgers per day, assuming five-second ledgers.
+Reading a historical stake also renews its existing payout marker to the full
+30-day horizon, so the marker never expires ahead of a stake that was renewed.
+Missing stake/marker reads do not create entries.
+
+These calls maintain active entries, not a background renewal service. An idle
+market or untouched position can still archive; restore archived entries before
+using them again. For markets lasting longer than the retention window, plan
+storage maintenance and restoration accordingly.
+
 ## Develop
 
 ```sh

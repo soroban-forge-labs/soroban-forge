@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 ### Changed
 
+- `prediction-market` renews instance, stake and payout-marker storage TTL on
+  active paths, with ledger-advance regressions and a regenerated example (#730).
+
 - `vesting` template: tests now cover claiming before the cliff and claiming
   after revoke, asserting the specific `NothingToClaim` contract error, and
   the `examples/vesting` example is regenerated (#878)
