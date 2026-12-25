@@ -29,6 +29,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `amm`, `allowlist-token` and `staking` templates ship a `Cargo.lock` (#777, #778, #790)
 ### Fixed
 
+- `oracle-consumer`, `lending-pool` and `twap-oracle` templates call Reflector
+  with its own `Asset` type instead of a bare `Symbol`. A deployed Reflector
+  rejected the symbol, so `get_price` and `convert` failed on every call. The
+  README deploy commands now pass the required `--max_price_age`
 - `soroban-forge completions` without a shell now prints the completions
   usage listing the supported shells (bash, zsh, fish, powershell) and
   exits with a usage error, instead of `unknown shell ``` (#886)
