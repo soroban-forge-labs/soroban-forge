@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The nightly SDK workflow fails when the scaffold default is behind a newer
   stable, non-yanked soroban-sdk major, replacing the manual verification TODO (#883).
 
+- `prediction-market` renews instance, stake and payout-marker storage TTL on
+  active paths, with ledger-advance regressions and a regenerated example (#730).
+
 - `vesting` template: tests now cover claiming before the cliff and claiming
   after revoke, asserting the specific `NothingToClaim` contract error, and
   the `examples/vesting` example is regenerated (#878)

@@ -748,3 +748,135 @@ fn refund_publishes_contractevent() {
         400_i128.into_val(&env),
     );
 }
+
+fn advance_ledgers(env: &Env, count: u32) {
+    env.ledger()
+        .with_mut(|ledger| ledger.sequence_number += count);
+}
+
+fn instance_ttl(env: &Env, market: &Address) -> u32 {
+    use soroban_sdk::testutils::storage::Instance as _;
+    env.as_contract(market, || env.storage().instance().get_ttl())
+}
+
+fn entry_ttl(env: &Env, market: &Address, key: &DataKey) -> u32 {
+    use soroban_sdk::testutils::storage::Persistent as _;
+    env.as_contract(market, || env.storage().persistent().get_ttl(key))
+}
+
+#[test]
+fn pending_and_resolved_market_survive_default_ttl() {
+    let env = Env::default();
+    let s = setup(&env);
+    let alice = staker(&env, &s, YES, 600);
+    staker(&env, &s, NO, 400);
+    let default_ttl = env.ledger().get().min_persistent_entry_ttl;
+    // Check before advancing: native SDK auto-restoration must not mask expiry.
+    assert!(instance_ttl(&env, &s.market.address) > default_ttl);
+    assert!(entry_ttl(&env, &s.market.address, &DataKey::Stake(alice.clone(), YES)) > default_ttl);
+    advance_ledgers(&env, default_ttl + 1);
+    assert_eq!(s.market.get_stake(&alice, &YES), 600);
+    assert_eq!(s.market.get_total_pool(), 1_000);
+    close_betting(&env);
+    s.market.resolve(&s.oracle, &YES);
+    advance_ledgers(&env, default_ttl + 1);
+    assert_eq!(s.market.get_outcome(), Some(YES));
+    assert_eq!(s.market.claim(&alice), 1_000);
+    assert_eq!(s.token.balance(&alice), 1_000);
+    assert!(entry_ttl(&env, &s.market.address, &DataKey::Claimed(alice.clone())) > default_ttl);
+    advance_ledgers(&env, default_ttl + 1);
+    assert!(s.market.has_claimed(&alice));
+    assert_eq!(
+        s.market.try_claim(&alice),
+        Err(Ok(err(Error::AlreadyClaimed)))
+    );
+}
+
+#[test]
+fn each_state_change_renews_instance_and_written_entries() {
+    let env = Env::default();
+    let s = setup(&env);
+    assert_eq!(instance_ttl(&env, &s.market.address), TTL_EXTEND_TO);
+    let alice = staker(&env, &s, YES, 100);
+    s.token_admin.mint(&alice, &100);
+    advance_ledgers(&env, 2 * DAY_IN_LEDGERS);
+    s.market.stake(&alice, &YES, &100);
+    assert_eq!(instance_ttl(&env, &s.market.address), TTL_EXTEND_TO);
+    assert_eq!(
+        entry_ttl(&env, &s.market.address, &DataKey::Stake(alice.clone(), YES)),
+        TTL_EXTEND_TO
+    );
+    advance_ledgers(&env, 2 * DAY_IN_LEDGERS);
+    close_betting(&env);
+    s.market.resolve(&s.oracle, &YES);
+    assert_eq!(instance_ttl(&env, &s.market.address), TTL_EXTEND_TO);
+    advance_ledgers(&env, 2 * DAY_IN_LEDGERS);
+    assert_eq!(s.market.claim(&alice), 200);
+    assert_eq!(instance_ttl(&env, &s.market.address), TTL_EXTEND_TO);
+    assert_eq!(
+        entry_ttl(&env, &s.market.address, &DataKey::Claimed(alice)),
+        TTL_EXTEND_TO
+    );
+}
+
+#[test]
+fn expired_unresolved_market_refunds_after_default_ttl() {
+    let env = Env::default();
+    let s = setup(&env);
+    let alice = staker(&env, &s, YES, 100);
+    s.token_admin.mint(&alice, &50);
+    s.market.stake(&alice, &NO, &50);
+    advance_ledgers(&env, 2 * DAY_IN_LEDGERS);
+    set_time(&env, DEADLINE);
+    assert_eq!(s.market.refund(&alice), 150);
+    assert_eq!(instance_ttl(&env, &s.market.address), TTL_EXTEND_TO);
+    assert_eq!(
+        entry_ttl(&env, &s.market.address, &DataKey::Claimed(alice.clone())),
+        TTL_EXTEND_TO
+    );
+    assert_eq!(s.token.balance(&alice), 150);
+    assert_eq!(
+        s.market.try_refund(&alice),
+        Err(Ok(err(Error::AlreadyClaimed)))
+    );
+}
+
+#[test]
+fn hot_reads_renew_entries_without_creating_missing_entries() {
+    let env = Env::default();
+    let s = setup(&env);
+    let alice = staker(&env, &s, YES, 100);
+    let stranger = Address::generate(&env);
+    advance_ledgers(&env, 2 * DAY_IN_LEDGERS);
+    assert_eq!(s.market.get_stake(&alice, &YES), 100);
+    assert_eq!(
+        entry_ttl(&env, &s.market.address, &DataKey::Stake(alice.clone(), YES)),
+        TTL_EXTEND_TO
+    );
+    close_betting(&env);
+    s.market.resolve(&s.oracle, &YES);
+    s.market.claim(&alice);
+    // Half a day is above the ordinary renewal threshold: the marker must
+    // nevertheless track a stake extended later through its hot read.
+    advance_ledgers(&env, 2 * DAY_IN_LEDGERS);
+    assert!(s.market.has_claimed(&alice));
+    advance_ledgers(&env, DAY_IN_LEDGERS / 2);
+    assert_eq!(s.market.get_stake(&alice, &YES), 100);
+    let marker_ttl = entry_ttl(&env, &s.market.address, &DataKey::Claimed(alice.clone()));
+    let stake_ttl = entry_ttl(&env, &s.market.address, &DataKey::Stake(alice.clone(), YES));
+    assert_eq!(marker_ttl, TTL_EXTEND_TO);
+    assert!(marker_ttl >= stake_ttl);
+    assert_eq!(
+        s.market.try_claim(&alice),
+        Err(Ok(err(Error::AlreadyClaimed)))
+    );
+    assert_eq!(s.market.get_stake(&stranger, &YES), 0);
+    assert!(!s.market.has_claimed(&stranger));
+    env.as_contract(&s.market.address, || {
+        assert!(!env
+            .storage()
+            .persistent()
+            .has(&DataKey::Stake(stranger.clone(), YES)));
+        assert!(!env.storage().persistent().has(&DataKey::Claimed(stranger)));
+    });
+}

@@ -35,6 +35,25 @@ use soroban_sdk::{
     Address, Env,
 };
 
+/// Approximate ledgers per day at five seconds per ledger.
+pub const DAY_IN_LEDGERS: u32 = 17_280;
+/// Renew active storage when fewer than 29 days remain.
+pub const TTL_THRESHOLD: u32 = 29 * DAY_IN_LEDGERS;
+/// Keep active storage live for another 30 days.
+pub const TTL_EXTEND_TO: u32 = 30 * DAY_IN_LEDGERS;
+
+fn extend_instance(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+fn extend_entry(env: &Env, key: &DataKey) {
+    env.storage()
+        .persistent()
+        .extend_ttl(key, TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 #[repr(u32)]
@@ -197,17 +216,33 @@ fn checked_mul_div(env: &Env, a: i128, b: i128, c: i128) -> i128 {
 }
 
 fn stake_of(env: &Env, who: &Address, outcome: bool) -> i128 {
-    env.storage()
-        .persistent()
-        .get(&DataKey::Stake(who.clone(), outcome))
-        .unwrap_or(0)
+    let key = DataKey::Stake(who.clone(), outcome);
+    match env.storage().persistent().get(&key) {
+        Some(amount) => {
+            extend_entry(env, &key);
+            // Historical stakes remain queryable after payout. Keep their
+            // terminal marker alive at least as long as any renewed stake.
+            let marker = DataKey::Claimed(who.clone());
+            if env.storage().persistent().has(&marker) {
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&marker, TTL_EXTEND_TO, TTL_EXTEND_TO);
+            }
+            amount
+        }
+        None => 0,
+    }
 }
 
 fn claimed(env: &Env, who: &Address) -> bool {
-    env.storage()
-        .persistent()
-        .get(&DataKey::Claimed(who.clone()))
-        .unwrap_or(false)
+    let key = DataKey::Claimed(who.clone());
+    match env.storage().persistent().get(&key) {
+        Some(value) => {
+            extend_entry(env, &key);
+            value
+        }
+        None => false,
+    }
 }
 
 #[contract]
@@ -243,6 +278,7 @@ impl PredictionMarketContract {
             .instance()
             .set(&DataKey::CloseTime, &close_time);
         env.storage().instance().set(&DataKey::Deadline, &deadline);
+        extend_instance(&env);
     }
 
     /// Stake `amount` on an outcome — `true` for YES, `false` for NO.
@@ -274,6 +310,8 @@ impl PredictionMarketContract {
         env.storage()
             .persistent()
             .set(&DataKey::Stake(from.clone(), outcome), &new_stake);
+        extend_entry(&env, &DataKey::Stake(from.clone(), outcome));
+        extend_instance(&env);
         let new_pool = pool(&env, outcome)
             .checked_add(amount)
             .unwrap_or_else(|| panic_with_error!(&env, Error::Overflow));
@@ -312,6 +350,7 @@ impl PredictionMarketContract {
             panic_with_error!(&env, Error::DeadlinePassed);
         }
         env.storage().instance().set(&DataKey::Outcome, &outcome);
+        extend_instance(&env);
 
         Resolved {
             oracle: caller,
@@ -364,6 +403,8 @@ impl PredictionMarketContract {
         env.storage()
             .persistent()
             .set(&DataKey::Claimed(to.clone()), &true);
+        extend_entry(&env, &DataKey::Claimed(to.clone()));
+        extend_instance(&env);
 
         token::Client::new(&env, &token_address(&env)).transfer(
             &env.current_contract_address(),
@@ -400,6 +441,8 @@ impl PredictionMarketContract {
         env.storage()
             .persistent()
             .set(&DataKey::Claimed(to.clone()), &true);
+        extend_entry(&env, &DataKey::Claimed(to.clone()));
+        extend_instance(&env);
 
         token::Client::new(&env, &token_address(&env)).transfer(
             &env.current_contract_address(),
