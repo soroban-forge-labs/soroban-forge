@@ -35,7 +35,7 @@ static TEMPLATES: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../templates");
 const MANIFEST_FILE_NAME: &str = "template.toml";
 
 /// The soroban-sdk version pinned into generated projects.
-/// TODO(verify): bump when a new stable soroban-sdk major is released.
+/// The nightly SDK workflow checks this pin against stable, non-yanked releases.
 pub const SOROBAN_SDK_VERSION: &str = "26.1.0"; // pinned sdk version
 
 const DEFAULT_TEMPLATE: &str = "hello-world";
