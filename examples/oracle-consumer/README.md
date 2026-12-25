@@ -41,7 +41,8 @@ stellar contract deploy \
   --admin <ADMIN_ADDRESS> \
   --oracle <ORACLE_CONTRACT_ADDRESS> \
   --asset <ASSET_SYMBOL> \
-  --price_decimals 14
+  --price_decimals 14 \
+  --max_price_age 3600
 ```
 
 Then query the latest price or a converted amount:

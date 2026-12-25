@@ -3,6 +3,26 @@ use soroban_sdk::testutils::storage::Instance as _;
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::{Address, Env, Symbol};
 
+/// Reflector's types, written out again instead of imported from the contract:
+/// if the contract's own copies drift from them, these tests fail.
+mod reflector {
+    use soroban_sdk::{contracttype, Address, Symbol};
+
+    #[contracttype]
+    #[derive(Clone)]
+    pub enum Asset {
+        Stellar(Address),
+        Other(Symbol),
+    }
+
+    #[contracttype]
+    #[derive(Clone)]
+    pub struct PriceData {
+        pub price: i128,
+        pub timestamp: u64,
+    }
+}
+
 /// A minimal mock oracle exposing the same `lastprice` shape as Reflector,
 /// so the consumer contract can be exercised without a real deployed oracle.
 #[contract]
@@ -10,23 +30,24 @@ pub struct MockOracle;
 
 #[contractimpl]
 impl MockOracle {
-    pub fn set_price(env: Env, asset: Symbol, price: i128, timestamp: u64) {
+    pub fn set_price(env: Env, asset: reflector::Asset, price: i128, timestamp: u64) {
         env.storage()
             .instance()
-            .set(&asset, &PriceData { price, timestamp });
+            .set(&asset, &reflector::PriceData { price, timestamp });
     }
 
-    pub fn lastprice(env: Env, asset: Symbol) -> Option<PriceData> {
+    pub fn lastprice(env: Env, asset: reflector::Asset) -> Option<reflector::PriceData> {
         env.storage().instance().get(&asset)
     }
 }
 
-fn setup(env: &Env) -> (OracleConsumerContractClient<'_>, Address, Symbol) {
+fn setup(env: &Env) -> (OracleConsumerContractClient<'_>, Address, reflector::Asset) {
     // The mock price is stamped at 1_000_000; keep the ledger at that time so it is fresh.
     env.ledger().with_mut(|li| li.timestamp = 1_000_000);
     let oracle_id = env.register(MockOracle, ());
     let oracle = MockOracleClient::new(env, &oracle_id);
-    let asset = Symbol::new(env, "XLM");
+    let xlm = Symbol::new(env, "XLM");
+    let asset = reflector::Asset::Other(xlm.clone());
 
     // 14 decimals, price = $0.12345678901234
     oracle.set_price(&asset, &12_345_678_901_234, &1_000_000);
@@ -34,7 +55,7 @@ fn setup(env: &Env) -> (OracleConsumerContractClient<'_>, Address, Symbol) {
     let admin = Address::generate(env);
     let consumer_id = env.register(
         OracleConsumerContract,
-        (admin, oracle_id.clone(), asset.clone(), 14_u32, 3_600_u64),
+        (admin, oracle_id.clone(), xlm, 14_u32, 3_600_u64),
     );
 
     (

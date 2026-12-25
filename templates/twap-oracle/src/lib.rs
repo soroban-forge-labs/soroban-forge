@@ -15,6 +15,17 @@ use soroban_sdk::{
     Env, Symbol,
 };
 
+/// How Reflector identifies an asset. `get_price` asks by ticker; a feed keyed
+/// by token contract needs `Asset::Stellar` instead.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Asset {
+    /// A Stellar asset, by its token contract address.
+    Stellar(Address),
+    /// Any other asset, by its ticker (e.g. `XLM` or `BTC`).
+    Other(Symbol),
+}
+
 /// A single price observation, matching the shape returned by Reflector's
 /// `lastprice`.
 #[contracttype]
@@ -27,7 +38,7 @@ pub struct PriceData {
 /// The external oracle interface this contract consumes.
 #[contractclient(name = "OracleClient")]
 pub trait OracleInterface {
-    fn lastprice(env: Env, asset: Symbol) -> Option<PriceData>;
+    fn lastprice(env: Env, asset: Asset) -> Option<PriceData>;
 }
 
 #[contracterror]
@@ -86,7 +97,7 @@ impl OracleConsumerContract {
         let asset: Symbol = env.storage().instance().get(&DataKey::Asset).unwrap();
 
         let client = OracleClient::new(&env, &oracle);
-        match client.lastprice(&asset) {
+        match client.lastprice(&Asset::Other(asset)) {
             Some(data) => {
                 let max_age: u64 = env.storage().instance().get(&DataKey::MaxPriceAge).unwrap();
                 if env.ledger().timestamp().saturating_sub(data.timestamp) > max_age {
