@@ -812,4 +812,19 @@ mod tests {
         assert!(!env_flag("TEST_FLAG_FALSE"));
         std::env::remove_var("TEST_FLAG_FALSE");
     }
+    #[test]
+    fn cli_reference_documents_all_global_options() {
+        let docs = include_str!("../../../docs/cli-reference.md");
+        let cmd = build_command(&[]);
+        for arg in cmd.get_arguments() {
+            if arg.is_global_set() {
+                let long = arg.get_long().expect("global flag has long name");
+                let needle = format!("--{long}");
+                assert!(
+                    docs.contains(&needle),
+                    "docs/cli-reference.md is missing global option `{needle}`"
+                );
+            }
+        }
+    }
 }

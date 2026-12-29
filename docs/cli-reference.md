@@ -9,6 +9,12 @@
   output is `{"builtin":[...],"external":[...]}`.
 - `--log-file <path>` — also write JSON-lines structured logs to a file while trying to
   preserving normal terminal output.
+- `--yes`, `-y` — auto-confirm all interactive prompts.
+- `--log-level <level>` — override the log level for console and file output.
+- `--cwd <dir>`, `-C <dir>` — run as if started in `<dir>`.
+- `--color <when>` — control color output (`auto`, `always`, or `never`).
+- `--timeout <secs>` — override the timeout (whole seconds, > 0) for network-capable operations.
+- `--config <path>` — load defaults from `<path>` instead of discovering `forge.toml`.
 - `--offline` — prohibit network access. Network-dependent operations fail with a
   clear message; `doctor` skips connectivity checks and uses the SDK version
   pinned in forge templates instead of querying crates.io.
