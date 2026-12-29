@@ -124,6 +124,7 @@ pub enum DataKey {
     Symbol,
     Decimals,
     Balance(Address),
+    TotalSupply,
     Allowance(AllowanceKey),
 }
 
@@ -259,7 +260,19 @@ impl TokenContract {
         admin.require_auth();
         extend_instance_ttl(&env);
         receive_balance(&env, &to, amount);
+        let supply = Self::total_supply(env.clone());
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalSupply, &(supply + amount));
         Mint { admin, to, amount }.publish(&env);
+    }
+
+    /// Total circulating token supply.
+    pub fn total_supply(env: Env) -> i128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::TotalSupply)
+            .unwrap_or(0)
     }
 
     /// The current admin address.
@@ -358,6 +371,10 @@ impl TokenInterface for TokenContract {
         extend_instance_ttl(&env);
         check_nonnegative(&env, amount);
         spend_balance(&env, &from, amount);
+        let supply = Self::total_supply(env.clone());
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalSupply, &(supply - amount));
         Burn { from, amount }.publish(&env);
     }
 
@@ -367,6 +384,10 @@ impl TokenInterface for TokenContract {
         check_nonnegative(&env, amount);
         spend_allowance(&env, &from, &spender, amount);
         spend_balance(&env, &from, amount);
+        let supply = Self::total_supply(env.clone());
+        env.storage()
+            .instance()
+            .set(&DataKey::TotalSupply, &(supply - amount));
         Burn { from, amount }.publish(&env);
     }
 

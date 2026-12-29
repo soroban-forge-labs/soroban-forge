@@ -506,3 +506,28 @@ mod auth_tests {
         token.mint(&recipient, &10);
     }
 }
+
+#[test]
+fn total_supply_tracks_mint_burn_and_burn_from() {
+    let env = Env::default();
+    let (token, _) = setup(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let spender = Address::generate(&env);
+
+    assert_eq!(token.total_supply(), 0);
+    token.mint(&alice, &1_000);
+    assert_eq!(token.total_supply(), 1_000);
+
+    token.transfer(&alice, &bob, &250);
+    assert_eq!(token.total_supply(), 1_000);
+
+    token.burn(&alice, &300);
+    assert_eq!(token.total_supply(), 700);
+    assert_eq!(token.balance(&alice), 450);
+
+    token.approve(&bob, &spender, &100, &200);
+    token.burn_from(&spender, &bob, &100);
+    assert_eq!(token.total_supply(), 600);
+    assert_eq!(token.balance(&bob), 150);
+}
