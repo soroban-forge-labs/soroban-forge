@@ -25,9 +25,11 @@ jobs:
             - cargo-v1-
       - run:
           name: Run tests
+          no_output_timeout: 30m
           command: cargo test
       - run:
           name: Build contract (wasm)
+          no_output_timeout: 30m
           command: cargo build --target wasm32v1-none --release
       - save_cache:
           key: cargo-v1-{{ checksum "Cargo.lock" }}

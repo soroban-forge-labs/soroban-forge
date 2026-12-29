@@ -10,6 +10,7 @@ definitions:
   steps:
     - step: &build-and-test
         name: "{{project_name}}: build & test"
+        max-time: 30
         caches:
           - cargo-registry
         script:

@@ -1875,4 +1875,37 @@ mod tests {
             bad.join("\n")
         );
     }
+    #[test]
+    fn non_github_presets_set_timeouts() {
+        let cases = [
+            ("azure", "azure-pipelines.yml", "timeoutInMinutes:"),
+            ("bitbucket", "bitbucket-pipelines.yml", "max-time:"),
+            (
+                "buildkite",
+                ".buildkite/pipeline.yml",
+                "timeout_in_minutes:",
+            ),
+            ("circleci", ".circleci/config.yml", "no_output_timeout:"),
+            ("jenkins", "Jenkinsfile", "timeout("),
+        ];
+        for (provider, rel_path, marker) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            generate(
+                dir.path(),
+                provider,
+                "my-contract",
+                false,
+                false,
+                &base_opts(),
+                false,
+                false,
+            )
+            .unwrap();
+            let contents = std::fs::read_to_string(dir.path().join(rel_path)).unwrap();
+            assert!(
+                contents.contains(marker),
+                "{provider} preset is missing timeout marker `{marker}`"
+            );
+        }
+    }
 }

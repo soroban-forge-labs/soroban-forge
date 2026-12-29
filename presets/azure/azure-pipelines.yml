@@ -12,14 +12,17 @@ steps:
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
   source $HOME/.cargo/env
   rustup target add wasm32v1-none
-displayName: 'Install Rust and wasm target'
+timeoutInMinutes: 30
+  displayName: 'Install Rust and wasm target'
 
 - script: |
   source $HOME/.cargo/env
   cargo test
-displayName: 'Run cargo test'
+timeoutInMinutes: 30
+  displayName: 'Run cargo test'
 
 - script: |
   source $HOME/.cargo/env
   cargo build --target wasm32v1-none --release
-displayName: 'Build wasm release'
+timeoutInMinutes: 30
+  displayName: 'Build wasm release'

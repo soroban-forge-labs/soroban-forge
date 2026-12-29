@@ -9,6 +9,7 @@ env:
 steps:
   - label: ":rust: build & test"
     key: "build-and-test"
+    timeout_in_minutes: 30
     command:
       - "rustup target add wasm32v1-none"
       - "cargo test"
@@ -19,6 +20,7 @@ steps:
 
   - label: ":straight_ruler: contract size"
     key: "contract-size"
+    timeout_in_minutes: 30
     depends_on: "build-and-test"
     command:
       - "cargo build --target wasm32v1-none --release"

@@ -3,6 +3,10 @@
 pipeline {
     agent any
 
+    options {
+        timeout(time: 30, unit: 'MINUTES')
+    }
+
     environment {
         MAX_WASM_BYTES = '{{max_size}}'
     }
