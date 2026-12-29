@@ -168,3 +168,19 @@ scaffolding.
   - `--rpc-url <url>` — custom RPC endpoint.
   - `--fund` - automatically fund an unfunded testnet or futurenet source account via its Friendbot before deploying (`friendbot.stellar.org` for testnet, `friendbot-futurenet.stellar.org` for futurenet). In an interactive terminal, omitting `--fund` prompts to fund the account; in non-interactive sessions (CI, scripts), an unfunded account fails cleanly unless `--fund` is provided. Friendbot funding is never attempted on mainnet or under `--offline`.
   - `--dry-run` — print the stellar command without submitting the transaction.
+- `soroban-forge invoke [<CONTRACT_ID>] [<FN>] [<ARGS>...]` — call a function on a deployed contract via `stellar contract invoke` and print the result. When `<CONTRACT_ID>` is omitted, falls back to the last contract ID in `deployments.json`.
+  - `-s`, `--source <IDENTITY>` — source account/identity that signs the invocation (defaults to configured default identity).
+  - `-n`, `--network <name>` — target network configured for the contract (defaults to `testnet`).
+  - `--rpc-url <url>` — RPC endpoint overriding the named network.
+  - `--network-passphrase <passphrase>` — network passphrase for `--rpc-url`.
+  - `--path <dir>` — contract project directory for `deployments.json` lookup.
+  - `--args-file <PATH>` — load function arguments from a JSON file (inline args take precedence).
+  - `--simulate` — simulate the call read-only (`--sim-only`) and print result, resource cost, and events without submitting.
+  - Example: `soroban-forge invoke --source alice --network testnet transfer --to G... --amount 100`
+- `soroban-forge config` — print the resolved project and user configuration (with defaults filled in) and warn on stderr about unknown keys in `forge.toml` or user config.
+  - Example: `soroban-forge config --json`
+- `soroban-forge completions <SHELL>` — print shell completion scripts to stdout (`bash`, `zsh`, `fish`, or `powershell`).
+  - Example: `soroban-forge completions bash > ~/.local/share/bash-completion/completions/soroban-forge`
+- `soroban-forge man [--out-dir <DIR>]` — generate roff man pages for `soroban-forge` and its subcommands.
+  - `--out-dir <DIR>` — output directory for generated man pages (defaults to `.`).
+  - Example: `soroban-forge man --out-dir target/man`
