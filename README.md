@@ -111,7 +111,7 @@ with its own README, tests and a small public surface; they meet only at the
 | 3 — Test harness generator | [`crates/testgen`](crates/testgen) | `test-init` |
 | 4 — CI/CD presets | [`crates/ci-presets`](crates/ci-presets) + [`presets/`](presets) | `ci-init` |
 | 5 — Docs & DX | [`crates/doctor`](crates/doctor) + [`docs/`](docs) + [`examples/`](examples) | `doctor` |
-| 6 — TypeScript bindings | [`crates/bindings-ts`](crates/bindings-ts) | `bindings ts` |
+| 6 — TypeScript bindings | [`crates/binding-ts`](crates/binding-ts) | `bindings ts` |
 | 7 — Deployment verification | [`crates/verify`](crates/verify) | `verify` |
 | 8 — Contract interface dump | [`crates/spec`](crates/spec) | `spec` |
 | 9 — Python bindings | [`crates/binding-py`](crates/binding-py) | `bindings-py` |
