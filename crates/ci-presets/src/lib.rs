@@ -1875,4 +1875,31 @@ mod tests {
             bad.join("\n")
         );
     }
+    #[test]
+    fn circleci_preset_matches_template_toolchain() {
+        let tc = include_str!("../../../templates/_partials/rust-toolchain.toml");
+        let channel = tc
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("channel = "))
+            .unwrap()
+            .trim_matches('"');
+        let dir = tempfile::tempdir().unwrap();
+        generate(
+            dir.path(),
+            "circleci",
+            "my-contract",
+            false,
+            false,
+            &base_opts(),
+            false,
+            false,
+        )
+        .unwrap();
+        let contents = std::fs::read_to_string(dir.path().join(".circleci/config.yml")).unwrap();
+        let expected = format!("cimg/rust:{channel}");
+        assert!(
+            contents.contains(&expected),
+            "expected {expected} in circleci preset"
+        );
+    }
 }

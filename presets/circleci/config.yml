@@ -8,7 +8,7 @@ orbs:
 executors:
   rust-executor:
     docker:
-      - image: cimg/rust:1.81.0
+      - image: cimg/rust:1.93.0
     resource_class: medium
 
 jobs:
