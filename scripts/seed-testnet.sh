@@ -17,6 +17,7 @@ for ACCOUNT in alice bob admin; do
 done
 
 echo "Deploying contracts..."
+# shellcheck source=/dev/null
 source ".contracts.testnet.env" 2>/dev/null || ./scripts/deploy-all.sh testnet
 
 echo "Seeding initial state..."
