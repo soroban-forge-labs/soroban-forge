@@ -7,21 +7,35 @@ set below plus how template variables work.
 
 List them at any time with `soroban-forge templates`:
 
+- `access-control` – role-based access control — grant/revoke/has-role with an admin role that administers other roles
+- `allowlist-token` – allowlist-gated token with admin-managed transfer restrictions
 - `amm` – constant-product AMM / liquidity pool (x*y=k, 0.3% fee)
 - `atomic-swap` – atomic two-party token swap with dual authorization
+- `cross-contract` – two-contract workspace demonstrating cross-contract calls with authorization
 - `crowdfund` – escrow/deadline crowdfunding contract
 - `dutch-auction` – descending-price auction with linear price decay and immediate settlement
+- `english-auction` – ascending-price auction where the highest bidder wins at the deadline
 - `escrow` – token escrow with approval or timeout-based refund path
+- `faucet` – token faucet dispensing a fixed amount per address with a cooldown
 - `flash-loan` – uncollateralized single-transaction loan repaid via a borrower callback
 - `governance` – DAO governance with one-member-one-vote, quorum, and proposal execution
 - `hello-world` – minimal greeter contract (recommended starting point)
+- `lottery` – randomized lottery with ticket purchases and prize pool distribution
+- `multi-token` – ERC1155-style contract managing many token ids in one instance
 - `multisig` – M-of-N multisig account contract (`CustomAccountInterface`)
 - `nft` – NFT with per-token metadata and minting
-- `prediction-market` – binary outcome market with oracle resolution and parimutuel payouts
 - `nft-marketplace` – NFT marketplace for listing, buying, and cancelling sales with configurable fees
-- `token` – SEP-41 fungible token (`soroban_sdk::token::TokenInterface`)
+- `oracle-consumer` – consumes price data from an external oracle (e.g. Reflector)
+- `pausable` – admin-controlled circuit breaker gating guarded entrypoints
+- `prediction-market` – binary outcome market with oracle resolution and parimutuel payouts
+- `soulbound` – soulbound (non-transferable) token contract
+- `storage-migration` – storage layout migration from v1 to v2 with version-marker pattern
+- `streaming` – streams tokens linearly over time with cancels and withdrawals
 - `timelock` – timelock controller for delayed execution and cancellation of queued calls
+- `token` – SEP-41 fungible token (`soroban_sdk::token::TokenInterface`)
+- `upgradeable` – admin-gated upgradeable contract (`update_current_contract_wasm`)
 - `vesting` – token vesting with cliff + linear release schedule
+- `wrapped-asset` – mints a wrapper token on deposit and burns it on withdraw 1:1
 - `yield-vault` – ERC4626-style yield vault with proportional shares and vault-favoured rounding
 
 The `crowdfund` template renews its campaign instance on every successful
