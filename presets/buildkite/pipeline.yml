@@ -15,7 +15,7 @@ steps:
       - "cargo build --target wasm32v1-none --release"
     plugins:
       - docker#v5.11.0:
-          image: "rust:latest"
+          image: "rust:1.93"
 
   - label: ":straight_ruler: contract size"
     key: "contract-size"
@@ -42,4 +42,4 @@ steps:
         exit "$$status"
     plugins:
       - docker#v5.11.0:
-          image: "rust:latest"
+          image: "rust:1.93"

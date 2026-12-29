@@ -1228,6 +1228,8 @@ mod tests {
         assert!(contents.contains("MAX_WASM_BYTES"));
         assert!(!contents.contains("{{project_name}}"));
         assert!(!contents.contains("{{max_size}}"));
+        assert!(contents.contains("image: \"rust:1.93\""));
+        assert!(!contents.contains(":latest"));
     }
 
     /// Structural validation against Buildkite's pipeline schema
