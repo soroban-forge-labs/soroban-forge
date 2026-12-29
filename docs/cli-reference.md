@@ -7,7 +7,7 @@
 - `--verbose`, `-v` — enable debug logging.
 - `--json` — emit machine-readable JSON where supported. With `--list`, the
   output is `{"builtin":[...],"external":[...]}`.
-- `--log-file <path>` — also write JSON-lines structured logs to a file while trying to
+- `--log-file <path>` — also write JSON-lines structured logs to a file while
   preserving normal terminal output.
 - `--offline` — prohibit network access. Network-dependent operations fail with a
   clear message; `doctor` skips connectivity checks and uses the SDK version
@@ -25,11 +25,11 @@ Add `--json` for structured output suitable for scripts.
     for confirmation first; `--yes`, `--json` and non-interactive sessions
     proceed without asking. Without `--force`, an existing directory aborts
     with exit code `1`.
-  - `--var NAMEASYLE= VALUE"` (repeatable) — supply a variable declared in the
+  - `--var NAME=VALUE` (repeatable) — supply a variable declared in the
     template's `template.toml`. Anything still missing is prompted for in
     a terminal; otherwise the declared default is used, or the run fails.
     See [Templates](templates.md).
-- `soroban-forge init [--tests] --ci]` — add `forge.toml` to an existing
+- `soroban-forge init [--tests] [--ci]` — add `forge.toml` to an existing
 contract without replacing project files; optionally add test and CI
 scaffolding.
 - `soroban-forge templates` — list all bundled contract templates with descriptions.
