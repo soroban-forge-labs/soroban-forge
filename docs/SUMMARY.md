@@ -36,3 +36,17 @@
 - [Troubleshooting & FAQ](troubleshooting.md)
   - [FAQ](faq.md)
 - [Releasing (maintainers)](releasing.md)
+## Additional Guides
+
+- [Best Practices](best-practices.md)
+- [Contributing](contributing.md)
+- [Cookbook](cookbook.md)
+- [Debugging](debugging.md)
+- [Environment](environment.md)
+- [Error Handling](error-handling.md)
+- [Fee Model](fee-model.md)
+- [Interoperability](interoperability.md)
+- [Multi-Contract](multi-contract.md)
+- [Network Configuration](network-config.md)
+- [soroban-forge vs stellar-cli](soroban-forge-vs-stellar-cli.md)
+- [soroban-sdk Tips](soroban-sdk-tips.md)

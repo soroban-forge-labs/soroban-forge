@@ -37,6 +37,20 @@ jobs:
             "https://github.com/rust-lang/mdBook/releases/download/${MDBOOK_VERSION}/mdbook-${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
             | tar xz -C ~/.local/bin
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Check SUMMARY.md covers all docs pages
+        run: |
+          python3 - <<'PY'
+          import glob, os, sys
+          summary = open("docs/SUMMARY.md").read()
+          missing = [
+              os.path.basename(p)
+              for p in sorted(glob.glob("docs/*.md"))
+              if os.path.basename(p) != "SUMMARY.md" and f"({os.path.basename(p)})" not in summary
+          ]
+          if missing:
+              print("Pages missing from docs/SUMMARY.md:", missing, file=sys.stderr)
+              sys.exit(1)
+          PY
       - name: mdbook build
         run: mdbook build
       - name: Configure Pages
