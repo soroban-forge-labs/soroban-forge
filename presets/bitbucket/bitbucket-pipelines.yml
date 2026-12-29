@@ -2,7 +2,7 @@
 # CI configuration for {{project_name}} — mirrors the GitHub build-test preset:
 # runs the test suite and builds the contract wasm.
 
-image: rust:latest
+image: rust:1.93
 
 definitions:
   caches:

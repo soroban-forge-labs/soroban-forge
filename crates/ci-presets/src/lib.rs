@@ -1181,6 +1181,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(written, vec!["bitbucket-pipelines.yml"]);
+        let contents = std::fs::read_to_string(dir.path().join("bitbucket-pipelines.yml")).unwrap();
+        assert!(contents.contains("image: rust:1.93"));
+        assert!(!contents.contains(":latest"));
     }
 
     #[test]
